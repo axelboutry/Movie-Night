@@ -1,0 +1,11 @@
+{
+  "name": "movie-night",
+  "private": true,
+  "type": "module",
+  "description": "Phone-friendly movie night picker with live TMDB posters and US streaming info.",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "dev": "node dev-server.js",
+    "test": "node --test"
+  }
+}
