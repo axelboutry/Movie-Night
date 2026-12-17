@@ -1,0 +1,479 @@
+// Web UI. Picking logic lives in engine.js; movie data comes from our own /api functions,
+// which talk to TMDB with the secret key so the browser never sees it.
+import { SERVICES, MOODS, TIMES, GENRES, runtime, rank, shuffle, reason } from "./engine.js";
+
+{
+  const KEY = "movienight.v2";
+  const app = document.getElementById("app");
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // saved: a small card (title, year, poster) for every movie on your lists, so lists show without a lookup.
+  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], saved: {}, mode: "solo", kids: false, mood: "any", time: "mid" };
+  let prefs = { ...DEFAULT_PREFS };
+  let view = {
+    screen: "quiz", tab: "watch", ranked: [], idx: 0, chosen: null,
+    query: null, pages: [], totalPages: 0, more: false, loading: "", error: null,
+    searchQ: "", searchResults: null, popular: null,
+  };
+  const movies = new Map(); // id -> full details from /api/movies or /api/movie
+  const counts = new Map(); // quiz query -> number of matches
+  let toastTimer = null;
+
+  // ---------- storage ----------
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch {}
+  }
+  function load() {
+    try { return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return { ...DEFAULT_PREFS }; }
+  }
+  const card = (m) => ({ id: m.id, title: m.title, year: m.year, poster: m.poster, minutes: m.minutes || null });
+  function remember(m) { if (m) prefs.saved[m.id] = { ...prefs.saved[m.id], ...card(m) }; }
+  function forget(id) { if (!prefs.seen.includes(id) && !prefs.watch.includes(id)) delete prefs.saved[id]; }
+  const lookup = (id) => movies.get(id) || prefs.saved[id] || view.searchResults?.find((m) => m.id === id) || view.popular?.movies.find((m) => m.id === id);
+
+  // ---------- data ----------
+  async function api(name, params = {}) {
+    const r = await fetch(`/api/${name}?` + new URLSearchParams(params));
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(data.error || "Something went wrong"), { setup: !!data.setup });
+    return data;
+  }
+  const quizQuery = (p = prefs) => ({
+    services: p.services.join(","), mood: p.mood, time: p.time, skip: p.skip.join(","), kids: p.kids ? "1" : "0",
+  });
+  const qkey = (q) => new URLSearchParams(q).toString();
+
+  async function getMovie(id) {
+    if (movies.get(id)?.providers) return movies.get(id);
+    const m = await api("movie", { id });
+    movies.set(m.id, m);
+    return m;
+  }
+
+  // Loads the next page of matches for the current query and adds them to the queue.
+  async function loadMore(randomPage = false) {
+    if (view.more) return;
+    const { query } = view;
+    let page;
+    if (randomPage) page = 1 + Math.floor(Math.random() * Math.min(view.totalPages || 1, 10));
+    else for (page = 1; view.pages.includes(page); page++);
+    if (view.totalPages && page > view.totalPages) return;
+    view.more = true;
+    try {
+      const data = await api("movies", { ...query, page });
+      if (view.query !== query) return;
+      view.totalPages = data.totalPages;
+      view.pages = [...view.pages, page];
+      for (const m of data.movies) movies.set(m.id, m);
+      const fresh = data.movies.filter((m) => !view.ranked.includes(m.id));
+      const ordered = randomPage ? shuffle(fresh.filter((m) => !prefs.seen.includes(m.id))) : rank(fresh, prefs);
+      view.ranked = [...view.ranked, ...ordered.map((m) => m.id)];
+    } finally {
+      view.more = false;
+    }
+  }
+  const hasMore = () => view.pages.length < view.totalPages;
+
+  // Keeps a few picks queued ahead so Next is instant.
+  async function topUp() {
+    const ahead = prefs.mode === "group" ? 6 : 3;
+    let tries = 0;
+    while (view.ranked.length - view.idx < ahead && hasMore() && tries++ < 3) {
+      const wasEmpty = view.idx >= view.ranked.length;
+      try { await loadMore(); } catch { break; }
+      if (wasEmpty && view.screen === "results") render();
+    }
+    if (view.screen === "results" && view.idx >= view.ranked.length) render();
+  }
+
+  // Updates the match count on the quiz button without redrawing the quiz.
+  async function refreshCount() {
+    if (!prefs.services.length) return;
+    const q = quizQuery();
+    const k = qkey(q);
+    if (!counts.has(k)) {
+      try {
+        const data = await api("movies", { ...q, lite: "1" });
+        counts.set(k, data.totalResults);
+      } catch (e) {
+        if (e.setup) { view.error = e; if (view.screen === "quiz") render(); }
+        return;
+      }
+    }
+    if (view.screen === "quiz" && k === qkey(quizQuery())) {
+      const b = document.getElementById("find");
+      if (b) setFindButton(b, counts.get(k));
+    }
+  }
+  function setFindButton(b, n) {
+    if (n === undefined) { b.textContent = "Find my movie"; b.disabled = false; return; }
+    b.disabled = !n;
+    b.textContent = n ? `Find my movie (${n.toLocaleString()} match${n === 1 ? "" : "es"})` : "No matches, loosen a filter";
+  }
+
+  // ---------- small pieces ----------
+  const PALETTE = [["#ff8a3d", "#b8255f"], ["#1f8a9c", "#101b3a"], ["#7d5cff", "#1e1a4d"], ["#e2462b", "#3b0e0e"], ["#3fc1ff", "#5a3fd1"], ["#6b4a3a", "#1e1414"]];
+  function poster(m, extra = "") {
+    const [c1, c2] = PALETTE[(m.id || 0) % PALETTE.length];
+    const img = m.poster ? `<img src="${esc(m.poster)}" alt="" loading="lazy" decoding="async" onerror="this.parentElement.classList.remove('has-img');this.remove()">` : "";
+    return `<div class="poster${img ? " has-img" : ""}" style="--c1:${c1};--c2:${c2}">${img}${extra}<b>${esc(m.title)}</b><small>${[m.year, runtime(m.minutes)].filter(Boolean).join(" · ")}</small></div>`;
+  }
+  const tags = (m) => (m.genres || []).slice(0, 3).map((g) => `<span class="tag">${esc(g)}</span>`).join("");
+  const facts = (m) => [m.year, runtime(m.minutes), m.cert, m.rating ? `★ ${m.rating}` : ""].filter(Boolean).map((t) => `<span class="tag">${esc(t)}</span>`).join("");
+  const q = (s) => encodeURIComponent(s);
+  const links = (m) => `<div class="links">
+      <a href="${esc(m.trailer || `https://www.youtube.com/results?search_query=${q(m.title + " " + (m.year || "") + " trailer")}`)}" target="_blank" rel="noopener">Watch the trailer</a>
+      <a href="${esc(m.watchLink || `https://www.justwatch.com/us/search?q=${q(m.title)}`)}" target="_blank" rel="noopener">See where it streams</a>
+    </div>`;
+  function providers(m) {
+    const list = (m.providers || []).slice().sort((a, b) => prefs.services.includes(b.service) - prefs.services.includes(a.service));
+    if (!list.length) return "";
+    return `<div class="providers" aria-label="Streaming on">${list.slice(0, 6).map((p) => {
+      const mine = p.service && prefs.services.includes(p.service);
+      return `<span class="${mine ? "mine" : ""}">${p.logo ? `<img src="${esc(p.logo)}" alt="" loading="lazy">` : ""}${esc(p.name)}</span>`;
+    }).join("")}</div>`;
+  }
+  const chip = (id, label, on, cls = "") => `<button type="button" class="chip ${cls}" data-id="${esc(id)}" aria-pressed="${on}">${esc(label)}</button>`;
+  const loadingScreen = (msg) => `<p class="lead" role="status"><span class="spinner"></span>${esc(msg)}</p>`;
+
+  function toast(msg, undo) {
+    document.querySelector(".toast")?.remove();
+    clearTimeout(toastTimer);
+    const t = document.createElement("div");
+    t.className = "toast";
+    t.setAttribute("role", "status");
+    t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button">Undo</button>' : ""}`;
+    if (undo) t.querySelector("button").onclick = () => { undo(); t.remove(); };
+    document.body.append(t);
+    toastTimer = setTimeout(() => t.remove(), 4000);
+  }
+
+  // ---------- screens ----------
+  function errorScreen(e) {
+    if (e.setup) {
+      return `<h1>Almost ready</h1>
+        <p class="lead">The app isn't connected to the movie database yet. In Vercel, open this project, go to Settings, then Environment Variables, and add <b>TMDB_API_KEY</b> with your TMDB key. Then redeploy.</p>
+        <p class="note">${esc(e.message)}</p>
+        <div class="row"><button type="button" class="btn go big" id="retry">Try again</button></div>`;
+    }
+    return `<h1>Couldn't load movies</h1>
+      <p class="lead">The movie database didn't answer. Check your connection and try again.</p>
+      <div class="row"><button type="button" class="btn go big" id="retry">Try again</button></div>`;
+  }
+
+  function setupScreen(first) {
+    return `
+      <h1>${first ? "What do you stream on?" : "Your services"}</h1>
+      <p class="lead">${first ? "Pick every service you have. Picks only come from these, and you can change them anytime." : "Tap to switch services on or off. Picks only come from the ones you turn on."}</p>
+      <div class="svc" id="svc">${SERVICES.map((s) => `<button type="button" data-id="${s.id}" aria-pressed="${prefs.services.includes(s.id)}"><i style="background:${s.color}"></i>${esc(s.name)}</button>`).join("")}</div>
+      <div class="row"><button type="button" class="btn go big" id="svc-done" ${prefs.services.length ? "" : "disabled"}>${first ? "Let's pick a movie" : "Done"}</button></div>
+      <p class="note">Where each movie streams comes live from TMDB and JustWatch for the US, including ad-supported plans.</p>`;
+  }
+
+  function quizScreen() {
+    return `
+      <h1>What are we watching tonight?</h1>
+      <p class="lead">Four quick taps and you're set.</p>
+      <h2>Who's watching</h2>
+      <div class="chips" id="mode">${chip("solo", "Just me", prefs.mode === "solo")}${chip("group", "With others", prefs.mode === "group")}</div>
+      <label class="toggle"><input type="checkbox" id="kids" ${prefs.kids ? "checked" : ""}> Kids are watching too</label>
+      <h2>Mood</h2>
+      <div class="chips" id="mood">${MOODS.map((m) => chip(m.id, m.name, prefs.mood === m.id)).join("")}</div>
+      <h2>How much time</h2>
+      <div class="chips" id="time">${TIMES.map((t) => chip(t.id, t.name, prefs.time === t.id)).join("")}</div>
+      <h2>Skip tonight</h2>
+      <div class="chips" id="skip">${GENRES.map((g) => chip(g.id, g.name, prefs.skip.includes(g.id), "skip")).join("")}</div>
+      <div class="row">
+        <button type="button" class="btn go big" id="find">Find my movie</button>
+        <button type="button" class="btn red big" id="random">Just pick for me</button>
+      </div>`;
+  }
+
+  function resultsScreen() {
+    const list = view.ranked.map((id) => movies.get(id)).filter(Boolean);
+    if (view.idx >= list.length) {
+      if (view.more || hasMore()) return loadingScreen("Finding more movies…");
+      return `<h1>That's everything</h1>
+        <p class="lead">You've gone through every match for this quiz. Try another mood or let me pick from everything.</p>
+        <div class="row"><button type="button" class="btn go big" id="again">Change answers</button><button type="button" class="btn red big" id="random">Just pick for me</button></div>`;
+    }
+    if (prefs.mode === "group") {
+      const three = list.slice(view.idx, view.idx + 3);
+      return `<h1>Three to vote on</h1>
+        <p class="lead">Pass the phone around, then tap the winner.</p>
+        <div class="group">${three.map((m) => `<div class="card">${poster(m)}<div><b>${esc(m.title)}</b></div><div class="meta">${facts(m)}${tags(m)}</div><button type="button" class="btn go" data-pick="${m.id}">This one</button><button type="button" class="btn" data-seen="${m.id}">Seen it</button></div>`).join("")}</div>
+        <div class="row"><button type="button" class="btn big" id="next3">None of these, show 3 more</button><button type="button" class="btn red big" id="random">Just pick for us</button></div>`;
+    }
+    const m = list[view.idx];
+    const alts = list.slice(view.idx + 1, view.idx + 3);
+    const saved = prefs.watch.includes(m.id);
+    const why = reason(m, prefs);
+    return `
+      <div class="stage">
+        ${poster(m, "<em>Tonight's pick</em>")}
+        <div>
+          <h1>${esc(m.title)}</h1>
+          <div class="meta">${facts(m)}${tags(m)}</div>
+          ${m.overview ? `<p class="overview">${esc(m.overview)}</p>` : ""}
+          ${providers(m)}
+          ${why ? `<p class="why">Picked for you: ${esc(why)}.</p>` : ""}
+          <div class="row">
+            <button type="button" class="btn go big" data-pick="${m.id}">Watch this</button>
+            <button type="button" class="btn big" id="next">Nah, next</button>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <button type="button" class="btn" data-seen="${m.id}">Seen it</button>
+            <button type="button" class="btn" data-save="${m.id}">${saved ? "On your watchlist" : "Save for later"}</button>
+            <button type="button" class="btn red" id="random">Just pick for me</button>
+          </div>
+          ${links(m)}
+          ${alts.length ? `<h2>Also good tonight</h2><div class="alts">${alts.map((a, i) => `<button type="button" data-jump="${i + 1}" aria-label="Show ${esc(a.title)}">${poster(a)}</button>`).join("")}</div>` : ""}
+        </div>
+      </div>`;
+  }
+
+  function chosenScreen() {
+    const m = movies.get(view.chosen);
+    if (!m) return loadingScreen("Getting the details…");
+    return `
+      <div class="stage">
+        ${poster(m, "<em>Now showing</em>")}
+        <div>
+          <h1>Enjoy ${esc(m.title)}</h1>
+          <div class="meta">${facts(m)}</div>
+          ${providers(m) || `<p class="why">We couldn't find it on a US subscription service right now. Check the streaming link below.</p>`}
+          <p class="why">It's on your seen-it list now, so it won't come up again.</p>
+          ${links(m)}
+          <div class="row"><button type="button" class="btn" id="unseen">Didn't watch it after all</button><button type="button" class="btn go" id="again">Pick another</button></div>
+        </div>
+      </div>`;
+  }
+
+  function seenGrid(list) {
+    return `<div class="grid" id="bulk">${list.map((m) => `<button type="button" data-id="${m.id}" aria-pressed="${prefs.seen.includes(m.id)}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>`;
+  }
+
+  function listsScreen() {
+    const tab = view.tab;
+    const ids = (tab === "watch" ? prefs.watch : prefs.seen).slice().reverse();
+    const items = ids.map((id) => prefs.saved[id] || { id, title: "Movie" });
+    const popularKey = prefs.services.join(",");
+    if (!view.popular || view.popular.key !== popularKey) loadPopular(popularKey);
+    return `
+      <h1>Your lists</h1>
+      <div class="chips" id="tabs">${chip("watch", `Watchlist (${prefs.watch.length})`, tab === "watch")}${chip("seen", `Seen it (${prefs.seen.length})`, tab === "seen")}</div>
+      <h2>${tab === "watch" ? "Saved for another night. These get a boost in your picks." : "Already watched. These never come up as picks."}</h2>
+      ${items.length ? `<ul class="list" id="list">${items.map((m) => `<li>${m.poster ? `<img class="thumb" src="${esc(m.poster)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}<span>${esc(m.title)}<small>${[m.year, runtime(m.minutes)].filter(Boolean).join(" · ")}</small></span>${tab === "watch" ? `<button type="button" data-pick="${m.id}">Watch</button>` : ""}<button type="button" data-remove="${m.id}">Remove</button></li>`).join("")}</ul>`
+        : `<p class="empty">${tab === "watch" ? "Nothing saved yet. Tap Save for later on a pick to keep it here." : "Nothing here yet. Movies you pick or mark as seen land here."}</p>`}
+      <h2>Mark movies you've already seen</h2>
+      <p class="lead">Search for a title, or tap posters below, so they stop coming up.</p>
+      <form class="search" id="search" role="search">
+        <input type="search" name="q" placeholder="Search any movie" aria-label="Search any movie" value="${esc(view.searchQ)}" autocomplete="off">
+        <button type="submit" class="btn">Search</button>
+      </form>
+      ${view.searchResults ? (view.searchResults.length ? seenGrid(view.searchResults) : `<p class="empty">No movies found for “${esc(view.searchQ)}”.</p>`) : ""}
+      <h2>Popular on your services</h2>
+      ${view.popular?.movies ? seenGrid(view.popular.movies) : loadingScreen("Loading posters…")}`;
+  }
+
+  async function loadPopular(key) {
+    view.popular = { key, movies: null };
+    try {
+      const data = await api("movies", { services: key, mood: "any", time: "any", lite: "1" });
+      if (view.popular?.key !== key) return;
+      view.popular.movies = data.movies;
+    } catch {
+      if (view.popular?.key === key) view.popular.movies = [];
+    }
+    if (view.screen === "lists") render();
+  }
+
+  // ---------- render + navigation ----------
+  function render() {
+    const s = view.screen;
+    app.innerHTML =
+      view.loading ? loadingScreen(view.loading) :
+      view.error && s !== "setup" && s !== "services" ? errorScreen(view.error) :
+      s === "setup" ? setupScreen(true) :
+      s === "services" ? setupScreen(false) :
+      s === "results" ? resultsScreen() :
+      s === "chosen" ? chosenScreen() :
+      s === "lists" ? listsScreen() : quizScreen();
+    const active = s === "lists" ? "nav-lists" : s === "services" || s === "setup" ? "nav-services" : "nav-quiz";
+    for (const b of document.querySelectorAll("nav button")) b.id === active ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
+    if (s === "quiz" && !view.loading && !view.error) {
+      const k = qkey(quizQuery());
+      setFindButton(document.getElementById("find"), counts.get(k));
+      if (!counts.has(k)) refreshCount();
+    }
+  }
+  function go(screen) {
+    if (!prefs.services.length && screen !== "services") screen = "setup";
+    view.screen = screen;
+    view.error = null;
+    render();
+    window.scrollTo({ top: 0 });
+  }
+  async function busy(msg, work) {
+    view.loading = msg;
+    view.error = null;
+    render();
+    window.scrollTo({ top: 0 });
+    try {
+      await work();
+    } catch (e) {
+      view.error = e;
+    } finally {
+      view.loading = "";
+      render();
+    }
+  }
+  function startQueue(query) {
+    view.query = query;
+    view.pages = [];
+    view.totalPages = 0;
+    view.ranked = [];
+    view.idx = 0;
+    view.more = false;
+  }
+  function find() {
+    busy("Finding your movie…", async () => {
+      startQueue(quizQuery());
+      await loadMore();
+      view.screen = "results";
+      topUp();
+    });
+  }
+  function random() {
+    busy("Picking something for you…", async () => {
+      const query = quizQuery({ ...prefs, mood: "any" });
+      startQueue(query);
+      const first = await api("movies", { ...query, lite: "1" });
+      view.totalPages = first.totalPages;
+      if (!first.totalResults) {
+        view.screen = "quiz";
+        return toast("Nothing left on your services. Loosen a filter.");
+      }
+      await loadMore(true);
+      view.screen = "results";
+      topUp();
+    });
+  }
+  function pick(id) {
+    busy("Getting the details…", async () => {
+      const m = await getMovie(id);
+      remember(m);
+      if (!prefs.seen.includes(id)) prefs.seen = [...prefs.seen, id];
+      prefs.watch = prefs.watch.filter((x) => x !== id);
+      save();
+      view.chosen = id;
+      view.screen = "chosen";
+    });
+  }
+  const toggleIn = (arr, id) => (arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id]);
+  const nameOf = (id) => lookup(id)?.title || "That movie";
+
+  app.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b || b.type === "submit") return;
+    const group = b.parentElement?.id || b.closest("#bulk")?.id;
+    const id = b.dataset.id;
+    if (group === "svc") { prefs.services = toggleIn(prefs.services, id); save(); return render(); }
+    if (b.id === "svc-done") return go("quiz");
+    if (b.id === "retry") { view.error = null; counts.clear(); return go(view.screen === "results" ? "quiz" : view.screen); }
+    if (group === "mode") { prefs.mode = id; save(); return render(); }
+    if (group === "mood") { prefs.mood = id; save(); return render(); }
+    if (group === "time") { prefs.time = id; save(); return render(); }
+    if (group === "skip") { prefs.skip = toggleIn(prefs.skip, id); save(); return render(); }
+    if (group === "tabs") { view.tab = id; return render(); }
+    if (group === "bulk") {
+      const mid = +id;
+      remember(lookup(mid));
+      prefs.seen = toggleIn(prefs.seen, mid);
+      forget(mid);
+      save();
+      for (const x of app.querySelectorAll(`#bulk button[data-id="${mid}"]`)) x.setAttribute("aria-pressed", prefs.seen.includes(mid));
+      const tab = app.querySelector('#tabs [data-id="seen"]');
+      if (tab) tab.textContent = `Seen it (${prefs.seen.length})`;
+      return;
+    }
+    if (b.id === "find") return find();
+    if (b.id === "random") return random();
+    if (b.id === "again") return go("quiz");
+    if (b.id === "next") { view.idx++; render(); return topUp(); }
+    if (b.id === "next3") { view.idx += 3; render(); window.scrollTo({ top: 0 }); return topUp(); }
+    if (b.dataset.jump) {
+      const r = [...view.ranked];
+      const cur = r.splice(view.idx, 1)[0];
+      r.splice(view.idx + +b.dataset.jump - 1, 0, cur);
+      view.ranked = r;
+      render();
+      return window.scrollTo({ top: 0 });
+    }
+    if (b.dataset.pick) return pick(+b.dataset.pick);
+    if (b.dataset.seen) {
+      const sid = +b.dataset.seen;
+      const before = { seen: prefs.seen, watch: prefs.watch, idx: view.idx, ranked: view.ranked };
+      remember(lookup(sid));
+      if (!prefs.seen.includes(sid)) prefs.seen = [...prefs.seen, sid];
+      prefs.watch = prefs.watch.filter((x) => x !== sid);
+      view.ranked = view.ranked.filter((x) => x !== sid);
+      save();
+      render();
+      topUp();
+      return toast(`${nameOf(sid)} won't come up again`, () => {
+        Object.assign(prefs, { seen: before.seen, watch: before.watch });
+        Object.assign(view, { ranked: before.ranked, idx: before.idx });
+        save();
+        render();
+      });
+    }
+    if (b.dataset.save) {
+      const wid = +b.dataset.save;
+      remember(lookup(wid));
+      prefs.watch = toggleIn(prefs.watch, wid);
+      forget(wid);
+      save();
+      render();
+      return toast(prefs.watch.includes(wid) ? "Saved to your watchlist" : "Removed from your watchlist");
+    }
+    if (b.dataset.remove) {
+      const rid = +b.dataset.remove, key = view.tab === "watch" ? "watch" : "seen";
+      const before = prefs[key], snap = prefs.saved[rid];
+      prefs[key] = before.filter((x) => x !== rid);
+      forget(rid);
+      save();
+      render();
+      return toast(`Removed ${snap?.title || "it"}`, () => { prefs[key] = before; if (snap) prefs.saved[rid] = snap; save(); render(); });
+    }
+    if (b.id === "unseen") { prefs.seen = prefs.seen.filter((x) => x !== view.chosen); forget(view.chosen); save(); return go("quiz"); }
+  });
+  app.addEventListener("change", (e) => {
+    if (e.target.id === "kids") { prefs.kids = e.target.checked; save(); render(); }
+  });
+  app.addEventListener("submit", async (e) => {
+    if (e.target.id !== "search") return;
+    e.preventDefault();
+    const text = new FormData(e.target).get("q").trim();
+    view.searchQ = text;
+    if (!text) { view.searchResults = null; return render(); }
+    try {
+      const data = await api("search", { q: text });
+      if (view.searchQ !== text) return;
+      view.searchResults = data.movies;
+    } catch {
+      view.searchResults = [];
+      toast("Search didn't work. Try again.");
+    }
+    if (view.screen === "lists") render();
+  });
+  document.getElementById("home").onclick = () => go("quiz");
+  document.getElementById("nav-quiz").onclick = () => go(view.screen === "results" || view.screen === "chosen" ? view.screen : "quiz");
+  document.getElementById("nav-lists").onclick = () => go("lists");
+  document.getElementById("nav-services").onclick = () => go("services");
+
+  // ---------- boot ----------
+  prefs = load();
+  if (!prefs.services.length) view.screen = "setup";
+  render();
+}
