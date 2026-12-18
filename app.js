@@ -1,6 +1,6 @@
 // Web UI. Picking logic lives in engine.js; movie data comes from our own /api functions,
 // which talk to TMDB with the secret key so the browser never sees it.
-import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, clashes, moodSpec, moodsFor, runtime, rank, shuffle, reason } from "./engine.js";
+import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashes, moodSpec, moodsFor, runtime, rank, shuffle, reason } from "./engine.js";
 
 {
   const KEY = "movienight.v2";
@@ -8,7 +8,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, clashes, moodSpec, moodsFo
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // saved: a small card (title, year, poster) for every movie on your lists, so lists show without a lookup.
-  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], saved: {}, mode: "solo", kids: false, anywhere: false, mood: "any", sub: "", time: "mid", letterboxd: null, ratings: {} };
+  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], langs: [], saved: {}, mode: "solo", kids: false, anywhere: false, mood: "any", sub: "", time: "mid", letterboxd: null, ratings: {} };
   let prefs = { ...DEFAULT_PREFS };
   let view = {
     screen: "quiz", tab: "watch", ranked: [], idx: 0, chosen: null,
@@ -29,6 +29,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, clashes, moodSpec, moodsFo
     try { p = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { p = { ...DEFAULT_PREFS }; }
     p.mood = OLD_MOODS[p.mood] || p.mood;
     if (!Array.isArray(p.decades)) p.decades = [];
+    if (!Array.isArray(p.langs)) p.langs = [];
     if (!p.ratings || typeof p.ratings !== "object") p.ratings = {};
     if (!moodsFor().some((m) => m.id === p.mood)) p.mood = "any";
     return p;
@@ -47,7 +48,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, clashes, moodSpec, moodsFo
   }
   const quizQuery = (p = prefs) => ({
     services: p.services.join(","), mood: p.mood, sub: p.mood === "any" ? "" : p.sub, time: p.time, skip: p.skip.join(","), kids: p.kids ? "1" : "0",
-    anywhere: p.anywhere ? "1" : "0", decades: p.decades.join(","),
+    anywhere: p.anywhere ? "1" : "0", decades: p.decades.join(","), langs: p.langs.join(","),
   });
   const qkey = (q) => new URLSearchParams(q).toString();
 
@@ -258,8 +259,8 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, clashes, moodSpec, moodsFo
   }
 
   // The quiz walks one aisle per screen. Step 0 is the store entrance.
-  const STEPS = 5;
-  const AISLES = ["Who's watching", "Mood", "Decades", "Time", "Skip"];
+  const STEPS = 6;
+  const AISLES = ["Who's watching", "Mood", "Decades", "World cinema", "Time", "Skip"];
   function stepHeader(n, title, how) {
     return `<div class="steps">
         <button type="button" class="back" id="back">← Back</button>
@@ -301,7 +302,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, clashes, moodSpec, moodsFo
       ${view.likeResults ? (view.likeResults.length ? `<div class="grid" id="like-pick">${view.likeResults.map((m) => `<button type="button" data-like="${m.id}" aria-label="More like ${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : `<p class="empty">No movies found for “${esc(view.likeQ)}”.</p>`) : ""}`;
     return `<div class="door">
       <h1>Find a movie for tonight</h1>
-      <p class="lead intro">Answer 5 quick questions and get a movie you can watch tonight.</p>
+      <p class="lead intro">Answer 6 quick questions and get a movie you can watch tonight.</p>
       <button type="button" class="btn go cta" id="start">Find me a movie →</button>
       <button type="button" class="textlink" id="random">or just pick one for me</button>
       <div class="extras">
@@ -329,9 +330,15 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, clashes, moodSpec, moodsFo
     if (step === 3) return `${stepHeader(3, "Any decade in mind?", "Pick as many as you like, or none for any decade. Then tap Continue.")}
       ${answers("decades", DECADES.map((d) => [d.id, d.name, prefs.decades.includes(d.id)]), true)}
       ${nextRow(prefs.decades.length ? "Continue →" : "Any decade is fine →")}`;
-    if (step === 4) return `${stepHeader(4, "How much time do you have?", "Tap one to continue.")}
+    if (step === 4) {
+      const allForeign = FOREIGN.every((l) => prefs.langs.includes(l)) && !prefs.langs.includes("en");
+      return `${stepHeader(4, "Up for a foreign film?", "Pick one or more languages, or none for any language. Then tap Continue.")}
+      ${answers("langs", [["foreign", "Any foreign language", allForeign], ...LANGUAGES.map((l) => [l.id, l.name, prefs.langs.includes(l.id)])], true)}
+      ${nextRow(prefs.langs.length ? "Continue →" : "Any language is fine →")}`;
+    }
+    if (step === 5) return `${stepHeader(5, "How much time do you have?", "Tap one to continue.")}
       ${answers("time", TIMES.map((t) => [t.id, t.name, prefs.time === t.id]))}`;
-    if (step === 5) return `${stepHeader(5, "Anything you don't want tonight?", "Optional. Tap any genre to leave it out, then find your movie.")}
+    if (step === 6) return `${stepHeader(6, "Anything you don't want tonight?", "Optional. Tap any genre to leave it out, then find your movie.")}
       ${skipAnswers()}
       <div class="row">
         <button type="button" class="btn go big" id="find">Find my movie</button>
@@ -694,7 +701,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, clashes, moodSpec, moodsFo
       if (clash.length) toast(`No longer skipping ${clash.map((g) => GENRES.find((x) => x.id === g).name.toLowerCase()).join(", ")}`);
       return;
     }
-    if (group === "time") { prefs.time = id; save(); return step(5); }
+    if (group === "time") { prefs.time = id; save(); return step(6); }
     if (group === "skip") {
       prefs.skip = toggleIn(prefs.skip, id);
       const mood = moodSpec(prefs.mood, prefs.kids);
@@ -707,6 +714,12 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, clashes, moodSpec, moodsFo
     }
     if (group === "tabs") { view.tab = id; return render(); }
     if (group === "decades") { prefs.decades = toggleIn(prefs.decades, id); save(); return render(); }
+    if (group === "langs") {
+      if (id === "foreign") prefs.langs = FOREIGN.every((l) => prefs.langs.includes(l)) && !prefs.langs.includes("en") ? [] : [...FOREIGN];
+      else prefs.langs = toggleIn(prefs.langs, id);
+      save();
+      return render();
+    }
     if (b.dataset.like) return likeFlow(+b.dataset.like);
     if (b.dataset.new) return newFlow(+b.dataset.new);
     if (group === "bulk") {

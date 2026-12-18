@@ -1,6 +1,6 @@
 # Movie night
 
-A phone-friendly movie picker. Choose your streaming services once, answer four quick questions (who's watching, mood, how much time, what to skip) and get a movie you can stream tonight, with its real poster, trailer and where it's streaming in the US.
+A phone-friendly movie picker. Choose your streaming services once, answer six quick questions (who's watching, mood, decades, language, how much time, what to skip) and get a movie you can stream tonight, with its real poster, trailer and where it's streaming in the US.
 
 - **New Releases wall**: well-rated movies from the last nine months that are streaming on your services now.
 - **Aisles**: who's watching, mood (with optional sections like Ghosts, Slashers or Heist), decades, time and genres to skip.

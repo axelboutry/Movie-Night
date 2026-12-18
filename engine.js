@@ -156,6 +156,26 @@ export const DECADES = [
   { id: "2020", name: "2020s", from: 2020, to: 2029 },
 ];
 
+// Languages for the World cinema aisle, by TMDB's original-language code.
+export const LANGUAGES = [
+  { id: "en", name: "English" },
+  { id: "fr", name: "French" },
+  { id: "es", name: "Spanish" },
+  { id: "it", name: "Italian" },
+  { id: "de", name: "German" },
+  { id: "pt", name: "Portuguese" },
+  { id: "ko", name: "Korean" },
+  { id: "ja", name: "Japanese" },
+  { id: "zh", name: "Mandarin" },
+  { id: "cn", name: "Cantonese" },
+  { id: "hi", name: "Hindi" },
+  { id: "sv", name: "Swedish" },
+  { id: "da", name: "Danish" },
+];
+export const FOREIGN = LANGUAGES.filter((l) => l.id !== "en").map((l) => l.id);
+// Only languages we know, in list order.
+export const languages = (ids = []) => LANGUAGES.filter((l) => ids.includes(l.id)).map((l) => l.id);
+
 // Chosen decades as year ranges, with neighbours joined: 80s + 90s + 2010s -> 1980-1999, 2010-2019.
 export function decadeRanges(ids = []) {
   const picked = DECADES.filter((d) => ids.includes(d.id));

@@ -34,7 +34,7 @@ globalThis.fetch = async (url) => {
     } });
   }
   if (/\/movie\/7\/(recommendations|similar)$/.test(u.pathname)) return json({ results: u.searchParams.get("page") === "2" ? [] : [{ id: 1, vote_count: 500 }, { id: 2, vote_count: 500 }] });
-  if (u.pathname.endsWith("/movie/2")) return json({ id: 2, title: "B", release_date: "1985-01-01", runtime: 95, genres: [{ id: 27, name: "Horror" }],
+  if (u.pathname.endsWith("/movie/2")) return json({ id: 2, title: "B", original_language: "fr", release_date: "1985-01-01", runtime: 95, genres: [{ id: 27, name: "Horror" }],
     "watch/providers": { results: { US: { rent: [{ provider_name: "Apple TV", logo_path: "/a.png" }] } } } });
   if (u.pathname.endsWith("/discover/movie")) {
     const gte = u.searchParams.get("primary_release_date.gte") || "";
@@ -222,4 +222,25 @@ test("rank drops seen movies and boosts the watchlist", () => {
   assert.ok(!out.some((m) => m.id === 1 || m.id === 2));
   assert.equal(out.length, 28);
   assert.ok(out.findIndex((m) => m.id === 30) < 27);
+});
+
+test("languages filter by original language and take turns", async () => {
+  const fr = await discoverParams({ services: "netflix", langs: "fr" });
+  assert.equal(fr.with_original_language, "fr");
+  assert.equal(fr["vote_count.gte"], 50, "foreign films need fewer votes");
+  const en = await discoverParams({ services: "netflix", langs: "en" });
+  assert.equal(en["vote_count.gte"], 150);
+  const any = await discoverParams({ services: "netflix" });
+  assert.equal(any.with_original_language, undefined);
+  const junk = await discoverParams({ services: "netflix", langs: "xx", lang: "zz" });
+  assert.equal(junk.with_original_language, undefined, "unknown codes are ignored");
+  calls.length = 0;
+  await discover({ services: "netflix", langs: "fr,ko" }, { full: false });
+  const asked = calls.filter((u) => u.pathname.endsWith("/discover/movie")).map((u) => u.searchParams.get("with_original_language"));
+  assert.deepEqual(asked.sort(), ["fr", "ko"]);
+});
+
+test("because you liked keeps the chosen languages", async () => {
+  const fr = await likeThis({ id: "7", services: "netflix", time: "any", anywhere: "1", langs: "fr" });
+  assert.deepEqual(fr.movies.map((m) => m.id), [2]);
 });
