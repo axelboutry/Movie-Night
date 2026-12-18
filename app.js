@@ -308,6 +308,7 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
       <div class="extras">
         <button type="button" class="extra" id="open-new">New releases</button>
         <button type="button" class="extra" id="open-like">Because you liked…</button>
+        <button type="button" class="extra" id="open-world">World cinema</button>
       </div>
     </div>`;
   }
@@ -688,6 +689,8 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
     if (b.id === "lb-off") { prefs.letterboxd = null; save(); render(); return toast("Disconnected. Your seen-it list stays as it is."); }
     if (b.id === "open-new" || b.id === "open-like") { view.extra = b.id === "open-new" ? "new" : "like"; render(); return window.scrollTo({ top: 0 }); }
     if (b.id === "extra-back") { view.extra = null; return render(); }
+    // Straight to the language aisle; the other answers keep what you picked last time.
+    if (b.id === "open-world") return step(4);
     if (b.id === "back") return step(view.step - 1);
     if (b.id === "step-next" || b.id === "step-skip") return step(view.step + 1);
     if (group === "mood") {
