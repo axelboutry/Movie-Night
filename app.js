@@ -8,7 +8,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // saved: a small card (title, year, poster) for every movie on your lists, so lists show without a lookup.
-  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], saved: {}, mode: "solo", kids: false, anywhere: false, mood: "any", sub: "", time: "mid" };
+  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], saved: {}, mode: "solo", kids: false, anywhere: false, mood: "any", sub: "", time: "mid", letterboxd: null, ratings: {} };
   let prefs = { ...DEFAULT_PREFS };
   let view = {
     screen: "quiz", tab: "watch", ranked: [], idx: 0, chosen: null,
@@ -29,6 +29,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     try { p = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { p = { ...DEFAULT_PREFS }; }
     p.mood = OLD_MOODS[p.mood] || p.mood;
     if (!Array.isArray(p.decades)) p.decades = [];
+    if (!p.ratings || typeof p.ratings !== "object") p.ratings = {};
     if (!moodsFor().some((m) => m.id === p.mood)) p.mood = "any";
     return p;
   }
@@ -38,8 +39,8 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
   const lookup = (id) => movies.get(id) || prefs.saved[id] || view.searchResults?.find((m) => m.id === id) || view.popular?.movies.find((m) => m.id === id);
 
   // ---------- data ----------
-  async function api(name, params = {}) {
-    const r = await fetch(`/api/${name}?` + new URLSearchParams(params));
+  async function api(name, params = {}, body) {
+    const r = await fetch(`/api/${name}?` + new URLSearchParams(params), body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : undefined);
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(data.error || "Something went wrong"), { setup: !!data.setup });
     return data;
@@ -274,6 +275,14 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
       ${skip ? `<button type="button" class="btn big" id="step-skip">${skip}</button>` : ""}
     </div>`;
 
+  // Your best-rated Letterboxd films, as a quick start for Because you liked.
+  function favourites() {
+    const top = Object.entries(prefs.ratings).filter(([, r]) => r >= 4).sort((a, b) => b[1] - a[1])
+      .map(([id]) => prefs.saved[id]).filter(Boolean).slice(0, 12);
+    if (!top.length) return "";
+    return `<p class="how">Your favourites on Letterboxd. Tap one:</p>
+      <div class="wall-shelf favs" id="like-pick">${top.map((m) => `<button type="button" data-like="${m.id}" aria-label="More like ${esc(m.title)}">${poster(m)}<small>${esc(m.title)}</small></button>`).join("")}</div>`;
+  }
   // The front door: one line, one big button. Extras sit behind two small links.
   function entranceScreen() {
     if (view.extra === "new") {
@@ -283,6 +292,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     }
     if (view.extra === "like") return `<div class="steps"><button type="button" class="back" id="extra-back">← Back</button></div>
       <h1>Because you liked…</h1>
+      ${favourites()}
       <p class="how">Type a movie you love, then tap it to get movies with the same feel.</p>
       <form class="search" id="like-search" role="search">
         <input type="search" name="q" placeholder="A movie you love" aria-label="A movie you love" value="${esc(view.likeQ)}" autocomplete="off">
@@ -399,17 +409,126 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     return `<div class="grid" id="bulk">${list.map((m) => `<button type="button" data-id="${m.id}" aria-pressed="${prefs.seen.includes(m.id)}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>`;
   }
 
+  // ---------- Letterboxd ----------
+  // Films from Letterboxd go on the seen-it list (and off the watchlist); ratings are kept
+  // so your favourites can feed "Because you liked".
+  function applyFilms(films) {
+    let added = 0;
+    const seen = new Set(prefs.seen);
+    for (const f of films) {
+      if (!f || !f.id) continue;
+      if (!seen.has(f.id)) { seen.add(f.id); prefs.seen.push(f.id); added++; }
+      prefs.saved[f.id] = { ...card(f), ...prefs.saved[f.id], ...(prefs.saved[f.id]?.poster ? {} : { poster: f.poster || null }) };
+      if (f.rating) prefs.ratings[f.id] = Math.max(prefs.ratings[f.id] || 0, f.rating);
+    }
+    prefs.watch = prefs.watch.filter((id) => !seen.has(id));
+    return added;
+  }
+  async function syncLetterboxd(user, quiet) {
+    if (!quiet) { view.lb = { busy: "Checking your Letterboxd…" }; render(); }
+    try {
+      const data = await api("letterboxd", { user });
+      const added = applyFilms(data.films);
+      prefs.letterboxd = { user: data.user, synced: Date.now() };
+      save();
+      view.lb = null;
+      if (!quiet) toast(added ? `Marked ${added} movie${added === 1 ? "" : "s"} from Letterboxd as seen` : "You're up to date with Letterboxd");
+    } catch (e) {
+      view.lb = quiet ? null : { error: e.message.startsWith("Letterboxd answered") ? "Letterboxd didn't answer. Try again in a bit, or import your export file below." : e.message };
+    }
+    if (view.screen === "lists" || view.screen === "quiz") render();
+  }
+  // Minimal CSV reader for Letterboxd's export (quoted fields, commas and newlines in quotes).
+  function parseCsv(text) {
+    const rows = [];
+    let row = [], field = "", quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+        else if (c === '"') quoted = false;
+        else field += c;
+      } else if (c === '"') quoted = true;
+      else if (c === ",") { row.push(field); field = ""; }
+      else if (c === "\n" || c === "\r") {
+        if (c === "\r" && text[i + 1] === "\n") i++;
+        row.push(field); rows.push(row); row = []; field = "";
+      } else field += c;
+    }
+    if (field || row.length) { row.push(field); rows.push(row); }
+    const [head = [], ...body] = rows;
+    return body.filter((r) => r.length > 1).map((r) => Object.fromEntries(head.map((h, i) => [h.trim(), r[i]])));
+  }
+  async function importLetterboxd(files) {
+    const byKey = new Map();
+    for (const file of files) {
+      const rows = parseCsv(await file.text());
+      for (const r of rows) {
+        if (!r.Name) continue;
+        const key = `${r.Name.toLowerCase()}|${r.Year || ""}`;
+        const prev = byKey.get(key) || { title: r.Name, year: r.Year, rating: null };
+        const rating = parseFloat(r.Rating);
+        if (Number.isFinite(rating)) prev.rating = Math.max(prev.rating || 0, rating);
+        byKey.set(key, prev);
+      }
+    }
+    const all = [...byKey.values()].slice(0, 3000);
+    if (!all.length) return toast("No films in that file. Pick watched.csv or ratings.csv from the export.");
+    let done = 0, found = 0, added = 0;
+    view.lb = { busy: `Importing 0 of ${all.length} films…` };
+    render();
+    for (let i = 0; i < all.length; i += 40) {
+      const batch = all.slice(i, i + 40);
+      try {
+        const data = await api("match", {}, { films: batch.map(({ title, year }) => ({ title, year })) });
+        const films = data.films.map((f, k) => f.movie && { ...f.movie, rating: batch[k].rating }).filter(Boolean);
+        found += films.length;
+        added += applyFilms(films);
+      } catch {}
+      done += batch.length;
+      view.lb = { busy: `Importing ${done} of ${all.length} films…` };
+      save();
+      if (view.screen === "lists") render();
+    }
+    view.lb = null;
+    prefs.letterboxd = { ...(prefs.letterboxd || {}), imported: Date.now() };
+    save();
+    render();
+    toast(`Imported ${found} of ${all.length} films. ${added} new on your seen-it list.`);
+  }
+  function letterboxdPanel() {
+    const lb = prefs.letterboxd;
+    const rated = Object.keys(prefs.ratings).length;
+    const status = view.lb?.busy ? `<p class="lead" role="status"><span class="spinner"></span>${esc(view.lb.busy)}</p>` : view.lb?.error ? `<p class="empty">${esc(view.lb.error)}</p>` : "";
+    return `<section class="lb">
+      <h2>Letterboxd</h2>
+      ${lb?.user ? `<p class="how">Connected as ${esc(lb.user)}. Films you log there are marked as seen here.</p>
+        <div class="row"><button type="button" class="btn" id="lb-sync">Check for new films</button><button type="button" class="btn" id="lb-off">Disconnect</button></div>`
+      : `<p class="how">Type your Letterboxd username. Films you've logged stop coming up as picks, and your favourites show up in Because you liked.</p>
+        <form class="search" id="lb-form"><input name="user" placeholder="Letterboxd username" aria-label="Letterboxd username" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(lb?.user || "")}"><button type="submit" class="btn go">Connect</button></form>`}
+      ${status}
+      <details class="lb-import"${lb?.imported ? "" : ""}>
+        <summary>Bring in your whole history</summary>
+        <p>Your username only shows your latest 50 or so films. For everything: on letterboxd.com go to Settings, then Data, then Export your data. Unzip the file and pick <b>watched.csv</b> and <b>ratings.csv</b> here.</p>
+        <label class="btn file">Choose files<input type="file" id="lb-file" accept=".csv,text/csv" multiple></label>
+      </details>
+      ${rated ? `<p class="hint">${rated} of your Letterboxd ratings are saved for Because you liked.</p>` : ""}
+    </section>`;
+  }
+
   function listsScreen() {
     const tab = view.tab;
     const ids = (tab === "watch" ? prefs.watch : prefs.seen).slice().reverse();
-    const items = ids.map((id) => prefs.saved[id] || { id, title: "Movie" });
+    const items = ids.slice(0, 100).map((id) => prefs.saved[id] || { id, title: "Movie" });
+    const more = ids.length - items.length;
     const popularKey = prefs.services.join(",");
     if (!view.popular || view.popular.key !== popularKey) loadPopular(popularKey);
     return `
       <h1>Your lists</h1>
+      ${letterboxdPanel()}
       <div class="chips" id="tabs">${chip("watch", `Watchlist (${prefs.watch.length})`, tab === "watch")}${chip("seen", `Seen it (${prefs.seen.length})`, tab === "seen")}</div>
       <h2>${tab === "watch" ? "Saved for another night. These get a boost in your picks." : "Already watched. These never come up as picks."}</h2>
-      ${items.length ? `<ul class="list" id="list">${items.map((m) => `<li>${m.poster ? `<img class="thumb" src="${esc(m.poster)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}<span>${esc(m.title)}<small>${[m.year, runtime(m.minutes)].filter(Boolean).join(" · ")}</small></span>${tab === "watch" ? `<button type="button" data-pick="${m.id}">Watch</button>` : ""}<button type="button" data-remove="${m.id}">Remove</button></li>`).join("")}</ul>`
+      ${items.length ? `<ul class="list" id="list">${items.map((m) => `<li>${m.poster ? `<img class="thumb" src="${esc(m.poster)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}<span>${esc(m.title)}<small>${[m.year, runtime(m.minutes)].filter(Boolean).join(" · ")}</small></span>${tab === "watch" ? `<button type="button" data-pick="${m.id}">Watch</button>` : ""}<button type="button" data-remove="${m.id}">Remove</button></li>`).join("")}</ul>${more ? `<p class="hint">And ${more.toLocaleString()} more.</p>` : ""}`
         : `<p class="empty">${tab === "watch" ? "Nothing saved yet. Tap Save for later on a pick to keep it here." : "Nothing here yet. Movies you pick or mark as seen land here."}</p>`}
       <h2>Mark movies you've already seen</h2>
       <p class="lead">Search for a title, or tap posters below, so they stop coming up.</p>
@@ -508,7 +627,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     });
   }
   function likeFlow(id) {
-    const source = view.likeResults?.find((m) => m.id === id);
+    const source = view.likeResults?.find((m) => m.id === id) || prefs.saved[id];
     busy(`Finding movies like ${source?.title || "that one"}…`, async () => {
       const query = { ...quizQuery(), id };
       startQueue(query);
@@ -550,6 +669,8 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     if (group === "mode") { prefs.mode = id; save(); return step(2); }
     if (group === "sub") { prefs.sub = id; save(); return step(3); }
     if (b.id === "start") return step(1);
+    if (b.id === "lb-sync") return syncLetterboxd(prefs.letterboxd.user);
+    if (b.id === "lb-off") { prefs.letterboxd = null; save(); render(); return toast("Disconnected. Your seen-it list stays as it is."); }
     if (b.id === "open-new" || b.id === "open-like") { view.extra = b.id === "open-new" ? "new" : "like"; render(); return window.scrollTo({ top: 0 }); }
     if (b.id === "extra-back") { view.extra = null; return render(); }
     if (b.id === "back") return step(view.step - 1);
@@ -644,9 +765,16 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
   });
   app.addEventListener("change", (e) => {
     if (e.target.id === "kids") { prefs.kids = e.target.checked; prefs.sub = ""; save(); render(); }
+    if (e.target.id === "lb-file" && e.target.files.length) return importLetterboxd([...e.target.files]);
     if (e.target.id === "anywhere") { prefs.anywhere = e.target.checked; save(); render(); }
   });
   app.addEventListener("submit", async (e) => {
+    if (e.target.id === "lb-form") {
+      e.preventDefault();
+      const user = new FormData(e.target).get("user").trim();
+      if (user) syncLetterboxd(user);
+      return;
+    }
     if (e.target.id === "like-search") {
       e.preventDefault();
       const text = new FormData(e.target).get("q").trim();
@@ -690,4 +818,5 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
   prefs = load();
   if (!prefs.services.length) view.screen = "setup";
   render();
+  if (prefs.letterboxd?.user && Date.now() - (prefs.letterboxd.synced || 0) > 6 * 3600e3) syncLetterboxd(prefs.letterboxd.user, true);
 }
