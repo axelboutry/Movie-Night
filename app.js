@@ -14,7 +14,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     screen: "quiz", tab: "watch", ranked: [], idx: 0, chosen: null,
     query: null, pages: [], totalPages: 0, more: false, loading: "", error: null,
     searchQ: "", searchResults: null, popular: null,
-    liked: null, likeQ: "", likeResults: null, wall: null,
+    liked: null, likeQ: "", likeResults: null, wall: null, step: 0,
   };
   const movies = new Map(); // id -> full details from /api/movies or /api/movie
   const counts = new Map(); // quiz query -> number of matches
@@ -108,11 +108,16 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
       }
     }
     if (view.screen === "quiz" && k === qkey(quizQuery())) {
-      const b = document.getElementById("find");
-      if (b) setFindButton(b, counts.get(k));
+      setFindButton(document.getElementById("find"), counts.get(k));
+      setCount(counts.get(k));
     }
   }
+  function setCount(n) {
+    const el = document.getElementById("count");
+    if (el) el.textContent = n === undefined ? "" : n ? `${n.toLocaleString()} movie${n === 1 ? "" : "s"} on the shelves so far.` : "Nothing on the shelves with these answers. Go back and loosen something.";
+  }
   function setFindButton(b, n) {
+    if (!b) return;
     if (n === undefined) { b.textContent = "Find my movie"; b.disabled = false; return; }
     b.disabled = !n;
     b.textContent = n ? `Find my movie (${n.toLocaleString()} match${n === 1 ? "" : "es"})` : "No matches, loosen a filter";
@@ -139,16 +144,24 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     </div>`;
   const onMine = (m) => (m.services || []).some((s) => prefs.services.includes(s));
   const notMine = (m) => (onMine(m) ? "" : `<span class="tag off">Not on your services</span>`);
+  // A service logo that opens the movie on that service.
+  function providerChip(p, mine) {
+    const inner = `${p.logo ? `<img src="${esc(p.logo)}" alt="" loading="lazy">` : ""}${esc(p.name)}${p.url ? `<i aria-hidden="true">↗</i>` : ""}`;
+    const cls = mine ? "mine" : "";
+    return p.url
+      ? `<a class="${cls}" href="${esc(p.url)}" target="_blank" rel="noopener" aria-label="Open on ${esc(p.name)}">${inner}</a>`
+      : `<span class="${cls}">${inner}</span>`;
+  }
   function store(m) {
     if (onMine(m) || !(m.store || []).length) return "";
-    return `<p class="why">Rent or buy on:</p><div class="providers">${m.store.map((p) => `<span>${p.logo ? `<img src="${esc(p.logo)}" alt="" loading="lazy">` : ""}${esc(p.name)}</span>`).join("")}</div>`;
+    return `<p class="why">Rent or buy on:</p><div class="providers">${m.store.map((p) => providerChip(p, false)).join("")}</div>`;
   }
   function providers(m) {
     const list = (m.providers || []).slice().sort((a, b) => prefs.services.includes(b.service) - prefs.services.includes(a.service));
     if (!list.length) return "";
     return `<div class="providers" aria-label="Streaming on">${list.slice(0, 6).map((p) => {
       const mine = p.service && prefs.services.includes(p.service);
-      return `<span class="${mine ? "mine" : ""}">${p.logo ? `<img src="${esc(p.logo)}" alt="" loading="lazy">` : ""}${esc(p.name)}</span>`;
+      return providerChip(p, mine);
     }).join("")}</div>`;
   }
   const chip = (id, label, on, cls = "") => `<button type="button" class="chip ${cls}" data-id="${esc(id)}" aria-pressed="${on}">${esc(label)}</button>`;
@@ -227,40 +240,74 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     });
   }
 
-  function quizScreen() {
+  // The quiz walks one aisle per screen. Step 0 is the store entrance.
+  const STEPS = 5;
+  function stepHeader(n, title) {
+    return `<div class="steps">
+        <button type="button" class="back" id="back">← Back</button>
+        <span class="progress" aria-label="Aisle ${n} of ${STEPS}">${Array.from({ length: STEPS }, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")} Aisle ${n} of ${STEPS}</span>
+      </div>
+      <h1>${title}</h1>
+      <p class="lead count" id="count" aria-live="polite"></p>`;
+  }
+  const nextRow = (label = "Next aisle →", skip) => `<div class="row">
+      <button type="button" class="btn go big" id="step-next">${label}</button>
+      ${skip ? `<button type="button" class="btn big" id="step-skip">${skip}</button>` : ""}
+    </div>`;
+
+  function entranceScreen() {
     const key = qkey(newQuery());
     if (!view.wall || view.wall.key !== key) loadWall(key);
     return `
       <h1>What are we watching tonight?</h1>
-      <p class="lead">Walk the aisles, or grab something off the New Releases wall.</p>
-      ${wallHtml()}
-      <h2>Aisle 1 · Who's watching</h2>
-      <div class="chips" id="mode">${chip("solo", "Just me", prefs.mode === "solo")}${chip("group", "With others", prefs.mode === "group")}</div>
-      <label class="toggle"><input type="checkbox" id="kids" ${prefs.kids ? "checked" : ""}> Kids are watching too</label>
-      <label class="toggle"><input type="checkbox" id="anywhere" ${prefs.anywhere ? "checked" : ""}> Also show movies I'd have to rent or buy</label>
-      <h2>Aisle 2 · In the mood for</h2>
-      <div class="chips" id="mood">${moodsFor().map((m) => chip(m.id, moodSpec(m.id, prefs.kids).name, prefs.mood === m.id)).join("")}</div>
-      ${aisle()}
-      ${prefs.kids ? `<p class="hint">With kids watching, every pick is rated G or PG${prefs.mood === "scary" ? ". Spooky, kid-safe means family movies with ghosts, monsters and Halloween fun, nothing truly scary" : ""}.</p>` : ""}
-      <h2>Aisle 3 · Decades</h2>
-      <div class="chips" id="decades">${chip("all", "Any decade", !prefs.decades.length)}${DECADES.map((d) => chip(d.id, d.name, prefs.decades.includes(d.id))).join("")}</div>
-      <h2>Aisle 4 · How much time</h2>
-      <div class="chips" id="time">${TIMES.map((t) => chip(t.id, t.name, prefs.time === t.id)).join("")}</div>
-      <h2>Aisle 5 · Skip tonight</h2>
-      <div class="chips" id="skip">${GENRES.map((g) => chip(g.id, g.name, prefs.skip.includes(g.id), "skip")).join("")}</div>
+      <p class="lead">Walk the aisles for a pick made for tonight, or grab something off the New Releases wall.</p>
       <div class="row">
-        <button type="button" class="btn go big" id="find">Find my movie</button>
+        <button type="button" class="btn go big" id="start">Walk the aisles →</button>
         <button type="button" class="btn red big" id="random">Just pick for me</button>
       </div>
+      ${wallHtml()}
       <section class="like">
         <h2>Because you liked…</h2>
-        <p class="lead">Name a movie you love and get picks with the same feel. Your services, time, skips, kids and decades still apply.</p>
+        <p class="lead">Name a movie you love and get picks with the same feel. Your services and last answers still apply.</p>
         <form class="search" id="like-search" role="search">
           <input type="search" name="q" placeholder="A movie you love" aria-label="A movie you love" value="${esc(view.likeQ)}" autocomplete="off">
           <button type="submit" class="btn">Search</button>
         </form>
         ${view.likeResults ? (view.likeResults.length ? `<div class="grid" id="like-pick">${view.likeResults.map((m) => `<button type="button" data-like="${m.id}" aria-label="More like ${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : `<p class="empty">No movies found for “${esc(view.likeQ)}”.</p>`) : ""}
       </section>`;
+  }
+
+  function quizScreen() {
+    const step = view.step || 0;
+    if (step === 1) return `${stepHeader(1, "Who's watching?")}
+      <div class="chips" id="mode">${chip("solo", "Just me", prefs.mode === "solo")}${chip("group", "With others", prefs.mode === "group")}</div>
+      <label class="toggle"><input type="checkbox" id="kids" ${prefs.kids ? "checked" : ""}> Kids are watching too</label>
+      <label class="toggle"><input type="checkbox" id="anywhere" ${prefs.anywhere ? "checked" : ""}> Also show movies I'd have to rent or buy</label>
+      ${nextRow()}`;
+    if (step === 2) return `${stepHeader(2, "What are you in the mood for?")}
+      <div class="chips" id="mood">${moodsFor().map((m) => chip(m.id, moodSpec(m.id, prefs.kids).name, prefs.mood === m.id)).join("")}</div>
+      ${aisle()}
+      ${prefs.kids ? `<p class="hint">With kids watching, every pick is rated G or PG${prefs.mood === "scary" ? ". Spooky, kid-safe means family movies with ghosts, monsters and Halloween fun, nothing truly scary" : ""}.</p>` : ""}
+      ${moodSpec(prefs.mood, prefs.kids).subs ? nextRow() : ""}`;
+    if (step === 3) return `${stepHeader(3, "Any decade in mind?")}
+      <p class="hint">Pick as many as you like.</p>
+      <div class="chips" id="decades">${DECADES.map((d) => chip(d.id, d.name, prefs.decades.includes(d.id))).join("")}</div>
+      ${nextRow(prefs.decades.length ? "Next aisle →" : "Any decade →")}`;
+    if (step === 4) return `${stepHeader(4, "How much time do you have?")}
+      <div class="chips" id="time">${TIMES.map((t) => chip(t.id, t.name, prefs.time === t.id)).join("")}</div>`;
+    if (step === 5) return `${stepHeader(5, "Anything to skip tonight?")}
+      <p class="hint">Optional. Tap any genre you don't want.</p>
+      <div class="chips" id="skip">${GENRES.map((g) => chip(g.id, g.name, prefs.skip.includes(g.id), "skip")).join("")}</div>
+      <div class="row">
+        <button type="button" class="btn go big" id="find">Find my movie</button>
+        <button type="button" class="btn red big" id="random">Just pick for me</button>
+      </div>`;
+    return entranceScreen();
+  }
+  function step(n) {
+    view.step = Math.max(0, Math.min(STEPS, n));
+    render();
+    window.scrollTo({ top: 0 });
   }
 
   function resultsScreen() {
@@ -378,6 +425,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     if (s === "quiz" && !view.loading && !view.error) {
       const k = qkey(quizQuery());
       setFindButton(document.getElementById("find"), counts.get(k));
+      setCount(counts.get(k));
       if (!counts.has(k)) refreshCount();
     }
   }
@@ -474,19 +522,23 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     if (group === "svc") { prefs.services = toggleIn(prefs.services, id); save(); return render(); }
     if (b.id === "svc-done") return go("quiz");
     if (b.id === "retry") { view.error = null; counts.clear(); return go(view.screen === "results" ? "quiz" : view.screen); }
-    if (group === "mode") { prefs.mode = id; save(); return render(); }
-    if (group === "sub") { prefs.sub = id; save(); return render(); }
+    if (group === "mode") { prefs.mode = id; save(); return step(2); }
+    if (group === "sub") { prefs.sub = id; save(); return step(3); }
+    if (b.id === "start") return step(1);
+    if (b.id === "back") return step(view.step - 1);
+    if (b.id === "step-next" || b.id === "step-skip") return step(view.step + 1);
     if (group === "mood") {
       prefs.mood = id;
       prefs.sub = "";
       const clash = prefs.skip.filter((g) => (moodSpec(id).skips || []).includes(g));
       prefs.skip = prefs.skip.filter((g) => !clash.includes(g));
       save();
-      render();
+      if (moodSpec(id, prefs.kids).subs) render();
+      else step(3);
       if (clash.length) toast(`No longer skipping ${clash.map((g) => GENRES.find((x) => x.id === g).name.toLowerCase()).join(", ")}`);
       return;
     }
-    if (group === "time") { prefs.time = id; save(); return render(); }
+    if (group === "time") { prefs.time = id; save(); return step(5); }
     if (group === "skip") {
       prefs.skip = toggleIn(prefs.skip, id);
       const mood = moodSpec(prefs.mood, prefs.kids);
@@ -498,7 +550,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
       return;
     }
     if (group === "tabs") { view.tab = id; return render(); }
-    if (group === "decades") { prefs.decades = id === "all" ? [] : toggleIn(prefs.decades, id); save(); return render(); }
+    if (group === "decades") { prefs.decades = toggleIn(prefs.decades, id); save(); return render(); }
     if (b.dataset.like) return likeFlow(+b.dataset.like);
     if (b.dataset.new) return newFlow(+b.dataset.new);
     if (group === "bulk") {
@@ -514,7 +566,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     }
     if (b.id === "find") return find();
     if (b.id === "random") return random();
-    if (b.id === "again") return go("quiz");
+    if (b.id === "again") { view.step = 1; return go("quiz"); }
     if (b.id === "next") { view.idx++; render(); return topUp(); }
     if (b.id === "next3") { view.idx += 3; render(); window.scrollTo({ top: 0 }); return topUp(); }
     if (b.dataset.jump) {
@@ -599,8 +651,11 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     }
     if (view.screen === "lists") render();
   });
-  document.getElementById("home").onclick = () => go("quiz");
-  document.getElementById("nav-quiz").onclick = () => go(view.screen === "results" || view.screen === "chosen" ? view.screen : "quiz");
+  document.getElementById("home").onclick = () => { view.step = 0; go("quiz"); };
+  document.getElementById("nav-quiz").onclick = () => {
+    if (view.screen === "quiz") view.step = 0;
+    go(view.screen === "results" || view.screen === "chosen" ? view.screen : "quiz");
+  };
   document.getElementById("nav-lists").onclick = () => go("lists");
   document.getElementById("nav-services").onclick = () => go("services");
 
