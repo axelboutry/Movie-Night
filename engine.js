@@ -12,20 +12,49 @@ export const SERVICES = [
   { id: "paramount", name: "Paramount+", color: "#0064ff" },
 ];
 
-// TMDB genre ids: 28 Action, 12 Adventure, 16 Animation, 35 Comedy, 80 Crime, 18 Drama,
-// 10751 Family, 14 Fantasy, 27 Horror, 10402 Music, 9648 Mystery, 10749 Romance,
-// 878 Science Fiction, 53 Thriller, 10752 War.
-// `genres` are OR'ed together; `avoid` are left out for that mood.
+// TMDB genre ids: 28 Action, 12 Adventure, 16 Animation, 35 Comedy, 80 Crime, 99 Documentary,
+// 18 Drama, 10751 Family, 14 Fantasy, 36 History, 27 Horror, 10402 Music, 9648 Mystery,
+// 10749 Romance, 878 Science Fiction, 53 Thriller, 10752 War.
+//
+// Each mood is a TMDB search:
+//   genres    any of these genres          all       every one of these genres
+//   keywords  any of these TMDB keywords   fallback  genres to use if no keyword is found
+//   avoid     genres left out              extra     other /discover filters
+//   skips     "Skip tonight" chips that contradict the mood (picking one turns the other off)
+//   kids      replaces the above when "Kids are watching too" is on
+//   months    only offered in these months (0 = January)
 export const MOODS = [
-  { id: "laugh", name: "Make me laugh", genres: [35], avoid: [27] },
-  { id: "thrill", name: "Edge of my seat", genres: [53, 9648], avoid: [10751] },
-  { id: "feels", name: "Hit me in the feels", genres: [18, 10749], avoid: [27] },
-  { id: "mind", name: "Bend my brain", genres: [878, 9648], avoid: [10751] },
-  { id: "cozy", name: "Something cozy", genres: [10751, 16, 10749, 35], avoid: [27, 53, 10752, 80] },
-  { id: "action", name: "Big action", genres: [28, 12], avoid: [] },
-  { id: "scary", name: "Scare me", genres: [27], avoid: [] },
-  { id: "any", name: "Surprise me", genres: [], avoid: [] },
+  { id: "laugh", name: "Laugh out loud", genres: [35], avoid: [27, 18, 10752] },
+  { id: "feelgood", name: "Feel-good", genres: [35, 10751, 10749, 10402], avoid: [27, 53, 80, 10752], extra: { "vote_average.gte": 7 } },
+  { id: "romance", name: "Romantic", genres: [10749], avoid: [27, 53], skips: ["romance"] },
+  { id: "cry", name: "A good cry", all: [18], avoid: [35, 27, 28], skips: ["drama"], extra: { "vote_average.gte": 7 } },
+  { id: "thrill", name: "Edge-of-seat thriller", genres: [53], avoid: [27, 10751, 16, 35] },
+  { id: "mystery", name: "Whodunit", genres: [9648], keywords: ["whodunit", "murder mystery", "detective"], fallback: [9648], avoid: [27] },
+  { id: "mind", name: "Mind-bending", genres: [878, 9648, 53], keywords: ["twist ending", "time travel", "time loop", "parallel world", "alternate reality", "dream", "simulated reality"], avoid: [10751, 16], skips: [] },
+  { id: "true", name: "True story", keywords: ["based on true story", "biography", "based on real events"], fallback: [36], avoid: [27, 16, 99] },
+  { id: "action", name: "Big action", genres: [28], avoid: [27] },
+  { id: "epic", name: "Epic adventure", genres: [12, 14], avoid: [27, 35] },
+  { id: "animated", name: "Animated", all: [16], skips: ["animation"] },
+  { id: "holiday", name: "Christmas movie", keywords: ["christmas", "christmas eve", "santa claus"], fallback: [10751], avoid: [27], months: [10, 11] },
+  { id: "classic", name: "A classic", extra: { "primary_release_date.lte": "1999-12-31", "vote_average.gte": 7.5, "vote_count.gte": 1500 }, sort: "vote_count.desc" },
+  {
+    id: "scary", name: "Scare me", genres: [27], skips: ["horror"],
+    kids: { name: "Spooky, kid-safe", genres: [10751, 16, 14], keywords: ["halloween", "ghost", "monster", "witch", "haunted house", "vampire", "werewolf", "skeleton"], fallback: [10751, 16], avoid: [], allowHorror: true },
+  },
+  { id: "any", name: "Surprise me" },
 ];
+
+// The mood as it applies tonight: the kids version when kids are watching.
+export function moodSpec(id, kids) {
+  const m = MOODS.find((x) => x.id === id) || MOODS.find((x) => x.id === "any");
+  return kids && m.kids ? { ...m, ...m.kids, id: m.id } : m;
+}
+
+// Moods to offer this month (seasonal ones only in season).
+export const moodsFor = (month = new Date().getMonth()) => MOODS.filter((m) => !m.months || m.months.includes(month));
+
+// Older saved answers, mapped to today's moods.
+export const OLD_MOODS = { feels: "cry", cozy: "feelgood" };
 
 export const TIMES = [
   { id: "short", name: "Under 1h 45", max: 105 },
@@ -73,10 +102,10 @@ export function shuffle(list, rand = Math.random) {
 // A short line on why this movie came up.
 export function reason(m, prefs) {
   const bits = [];
-  const mood = MOODS.find((x) => x.id === prefs.mood);
-  if (mood && mood.id !== "any") bits.push(mood.name.toLowerCase());
+  const mood = moodSpec(prefs.mood, prefs.kids);
+  if (mood.id !== "any") bits.push(mood.name.toLowerCase());
   if ((prefs.watch || []).includes(m.id)) bits.push("on your watchlist");
-  if (prefs.kids) bits.push("fine with kids around");
+  if (prefs.kids) bits.push("rated G or PG");
   const on = SERVICES.filter((s) => (m.services || []).includes(s.id) && (prefs.services || []).includes(s.id));
   if (on.length) bits.push("on " + on.map((s) => s.name).join(" and "));
   return bits.join(", ");
