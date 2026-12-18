@@ -1,6 +1,6 @@
 // Web UI. Picking logic lives in engine.js; movie data comes from our own /api functions,
 // which talk to TMDB with the secret key so the browser never sees it.
-import { SERVICES, MOODS, TIMES, GENRES, runtime, rank, shuffle, reason } from "./engine.js";
+import { SERVICES, TIMES, GENRES, OLD_MOODS, moodSpec, moodsFor, runtime, rank, shuffle, reason } from "./engine.js";
 
 {
   const KEY = "movienight.v2";
@@ -24,7 +24,11 @@ import { SERVICES, MOODS, TIMES, GENRES, runtime, rank, shuffle, reason } from "
     try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch {}
   }
   function load() {
-    try { return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return { ...DEFAULT_PREFS }; }
+    let p;
+    try { p = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { p = { ...DEFAULT_PREFS }; }
+    p.mood = OLD_MOODS[p.mood] || p.mood;
+    if (!moodsFor().some((m) => m.id === p.mood)) p.mood = "any";
+    return p;
   }
   const card = (m) => ({ id: m.id, title: m.title, year: m.year, poster: m.poster, minutes: m.minutes || null });
   function remember(m) { if (m) prefs.saved[m.id] = { ...prefs.saved[m.id], ...card(m) }; }
@@ -177,8 +181,9 @@ import { SERVICES, MOODS, TIMES, GENRES, runtime, rank, shuffle, reason } from "
       <h2>Who's watching</h2>
       <div class="chips" id="mode">${chip("solo", "Just me", prefs.mode === "solo")}${chip("group", "With others", prefs.mode === "group")}</div>
       <label class="toggle"><input type="checkbox" id="kids" ${prefs.kids ? "checked" : ""}> Kids are watching too</label>
-      <h2>Mood</h2>
-      <div class="chips" id="mood">${MOODS.map((m) => chip(m.id, m.name, prefs.mood === m.id)).join("")}</div>
+      <h2>In the mood for</h2>
+      <div class="chips" id="mood">${moodsFor().map((m) => chip(m.id, moodSpec(m.id, prefs.kids).name, prefs.mood === m.id)).join("")}</div>
+      ${prefs.kids ? `<p class="hint">With kids watching, every pick is rated G or PG${prefs.mood === "scary" ? ". Spooky, kid-safe means family movies with ghosts, monsters and Halloween fun, nothing truly scary" : ""}.</p>` : ""}
       <h2>How much time</h2>
       <div class="chips" id="time">${TIMES.map((t) => chip(t.id, t.name, prefs.time === t.id)).join("")}</div>
       <h2>Skip tonight</h2>
@@ -382,9 +387,26 @@ import { SERVICES, MOODS, TIMES, GENRES, runtime, rank, shuffle, reason } from "
     if (b.id === "svc-done") return go("quiz");
     if (b.id === "retry") { view.error = null; counts.clear(); return go(view.screen === "results" ? "quiz" : view.screen); }
     if (group === "mode") { prefs.mode = id; save(); return render(); }
-    if (group === "mood") { prefs.mood = id; save(); return render(); }
+    if (group === "mood") {
+      prefs.mood = id;
+      const clash = prefs.skip.filter((g) => (moodSpec(id).skips || []).includes(g));
+      prefs.skip = prefs.skip.filter((g) => !clash.includes(g));
+      save();
+      render();
+      if (clash.length) toast(`No longer skipping ${clash.map((g) => GENRES.find((x) => x.id === g).name.toLowerCase()).join(", ")}`);
+      return;
+    }
     if (group === "time") { prefs.time = id; save(); return render(); }
-    if (group === "skip") { prefs.skip = toggleIn(prefs.skip, id); save(); return render(); }
+    if (group === "skip") {
+      prefs.skip = toggleIn(prefs.skip, id);
+      const mood = moodSpec(prefs.mood, prefs.kids);
+      const clash = prefs.skip.includes(id) && (mood.skips || []).includes(id);
+      if (clash) prefs.mood = "any";
+      save();
+      render();
+      if (clash) toast(`Mood changed from ${mood.name} to Surprise me`);
+      return;
+    }
     if (group === "tabs") { view.tab = id; return render(); }
     if (group === "bulk") {
       const mid = +id;

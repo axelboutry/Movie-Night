@@ -15,7 +15,11 @@ globalThis.fetch = async (url) => {
     { provider_id: 350, provider_name: "Apple TV+" },
     { provider_id: 1825, provider_name: "HBO Max Amazon Channel" },
   ] });
-  if (u.pathname.endsWith("/search/keyword")) return json({ results: [{ id: 9715, name: "superhero" }] });
+  if (u.pathname.endsWith("/search/keyword")) {
+    const known = { superhero: 9715, halloween: 3335, ghost: 162846, "based on true story": 9672 };
+    const q = u.searchParams.get("query");
+    return json({ results: known[q] ? [{ id: 1, name: q + " town" }, { id: known[q], name: q }] : [] });
+  }
   if (u.pathname.endsWith("/discover/movie")) return json({ page: 1, total_pages: 900, total_results: 18000, results: [{ id: 1, title: "A", release_date: "2020-01-01", poster_path: "/a.jpg" }] });
   if (u.pathname.endsWith("/movie/1")) return json({
     id: 1, title: "A", release_date: "2020-05-01", runtime: 101, poster_path: "/a.jpg", genres: [{ id: 35, name: "Comedy" }],
@@ -50,11 +54,48 @@ test("turns quiz answers into discover filters", async () => {
   assert.ok(!providers.includes(2), "Apple's rental store is not a subscription");
   assert.ok(!providers.includes(1825), "Amazon channels are left out");
   assert.equal(p.with_genres, "35");
-  assert.deepEqual(p.without_genres.split(",").map(Number).sort(), [10752, 27]);
+  assert.deepEqual(p.without_genres.split(",").map(Number).sort((a, b) => a - b), [18, 27, 10752]);
   assert.equal(p.without_keywords, "9715");
   assert.equal(p["with_runtime.lte"], 105);
   assert.equal(p["certification.lte"], "PG");
   assert.equal(p.page, 3);
+});
+
+test("Scare me with kids gives spooky family movies, not every PG movie", async () => {
+  const p = await discoverParams({ services: "netflix", mood: "scary", kids: "1" });
+  assert.equal(p.with_genres, "10751|16|14");
+  assert.deepEqual(p.with_keywords.split("|").map(Number).sort((a, b) => a - b), [3335, 162846]);
+  assert.ok(!p.without_genres.split(",").includes("27"), "family horror-comedies are allowed");
+  assert.equal(p["certification.lte"], "PG");
+});
+
+test("Scare me without kids is horror, even if horror was skipped", async () => {
+  const p = await discoverParams({ services: "netflix", mood: "scary", skip: "horror,war" });
+  assert.equal(p.with_genres, "27");
+  assert.equal(p.without_genres, "10752");
+  assert.equal(p["certification.lte"], undefined);
+});
+
+test("kids always rules out horror for other moods", async () => {
+  const p = await discoverParams({ services: "netflix", mood: "action", kids: "1" });
+  assert.equal(p.with_genres, "28");
+  assert.ok(p.without_genres.split(",").includes("27"));
+});
+
+test("keyword moods fall back to genres when TMDB has no such keyword", async () => {
+  const t = await discoverParams({ services: "netflix", mood: "true" });
+  assert.equal(t.with_keywords, "9672");
+  assert.equal(t.with_genres, "");
+  const m = await discoverParams({ services: "netflix", mood: "mystery" });
+  assert.equal(m.with_keywords, "");
+  assert.equal(m.with_genres, "9648");
+});
+
+test("A classic looks for older, well-loved movies", async () => {
+  const p = await discoverParams({ services: "netflix", mood: "classic" });
+  assert.equal(p["primary_release_date.lte"], "1999-12-31");
+  assert.equal(p["vote_count.gte"], 1500);
+  assert.equal(p.sort_by, "vote_count.desc");
 });
 
 test("needs at least one service", async () => {
@@ -65,6 +106,7 @@ test("long movies are allowed when time is any", async () => {
   const p = await discoverParams({ services: "netflix", mood: "any", time: "any" });
   assert.equal(p["with_runtime.lte"], undefined);
   assert.equal(p.with_genres, "");
+  assert.equal(p.with_keywords, "");
 });
 
 test("details map runtime, services, trailer and rating", async () => {
