@@ -20,6 +20,19 @@ globalThis.fetch = async (url) => {
     const q = u.searchParams.get("query");
     return json({ results: known[q] ? [{ id: 1, name: q + " town" }, { id: known[q], name: q }] : [] });
   }
+  if (u.hostname === "www.wikidata.org") {
+    const action = u.searchParams.get("action");
+    if (action === "wbsearchentities") {
+      const pid = { "Netflix ID": "P1874", "Apple TV movie ID": "P9586" }[u.searchParams.get("search")];
+      return json({ search: pid ? [{ id: "P9", label: "something else" }, { id: pid, label: u.searchParams.get("search") }] : [] });
+    }
+    const value = (v) => [{ rank: "normal", mainsnak: { datavalue: { value: v } } }];
+    return json({ entities: {
+      P1874: { claims: { P1630: value("https://www.netflix.com/title/$1") } },
+      P9586: { claims: { P1630: value("https://tv.apple.com/movie/$1") } },
+      Q42: { claims: { P1874: value("80234304") } },
+    } });
+  }
   if (/\/movie\/7\/(recommendations|similar)$/.test(u.pathname)) return json({ results: u.searchParams.get("page") === "2" ? [] : [{ id: 1, vote_count: 500 }, { id: 2, vote_count: 500 }] });
   if (u.pathname.endsWith("/movie/2")) return json({ id: 2, title: "B", release_date: "1985-01-01", runtime: 95, genres: [{ id: 27, name: "Horror" }],
     "watch/providers": { results: { US: { rent: [{ provider_name: "Apple TV", logo_path: "/a.png" }] } } } });
@@ -29,9 +42,10 @@ globalThis.fetch = async (url) => {
   }
   if (u.pathname.endsWith("/discover/movie")) return json({ page: 1, total_pages: 900, total_results: 18000, results: [{ id: 1, title: "A", release_date: "2020-01-01", poster_path: "/a.jpg" }] });
   if (u.pathname.endsWith("/movie/1")) return json({
-    id: 1, title: "A", release_date: "2020-05-01", runtime: 101, poster_path: "/a.jpg", genres: [{ id: 35, name: "Comedy" }],
+    id: 1, title: "A", release_date: "2020-05-01", external_ids: { wikidata_id: "Q42" }, runtime: 101, poster_path: "/a.jpg", genres: [{ id: 35, name: "Comedy" }],
     "watch/providers": { results: { US: { link: "https://www.themoviedb.org/movie/1/watch", flatrate: [
-      { provider_name: "Netflix", logo_path: "/n.png" }, { provider_name: "HBO Max Amazon Channel", logo_path: "/c.png" }] } } },
+      { provider_name: "Netflix", logo_path: "/n.png" }, { provider_name: "HBO Max Amazon Channel", logo_path: "/c.png" }],
+      rent: [{ provider_name: "Google Play Movies", logo_path: "/g.png" }, { provider_name: "Some Shop", logo_path: "/s.png" }] } } },
     videos: { results: [{ site: "YouTube", type: "Teaser", key: "t" }, { site: "YouTube", type: "Trailer", official: true, key: "abc" }] },
     release_dates: { results: [{ iso_3166_1: "US", release_dates: [{ certification: "" }, { certification: "PG-13" }] }] },
   });
@@ -164,6 +178,16 @@ test("details map runtime, services, trailer and rating", async () => {
   assert.equal(m.trailer, "https://www.youtube.com/watch?v=abc");
   assert.equal(m.cert, "PG-13");
   assert.match(m.poster, /w500\/a\.jpg$/);
+});
+
+test("service logos open the movie itself", async () => {
+  const m = await details(1);
+  assert.equal(m.providers[0].url, "https://www.netflix.com/title/80234304");
+  assert.equal(m.providers[0].exact, true);
+  assert.equal(m.store[0].url, "https://play.google.com/store/search?q=A&c=movies");
+  assert.equal(m.store[1].url, "https://www.themoviedb.org/movie/1/watch", "unknown stores fall back to the where-to-watch page");
+  const b = await details(2);
+  assert.equal(b.store[0].url, "https://tv.apple.com/search?term=B", "no Wikidata item: search on the store");
 });
 
 test("discover caps pages at TMDB's limit and sends the key server-side", async () => {

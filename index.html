@@ -101,9 +101,11 @@ p.lead{color:var(--dim);margin:0 0 8px;max-width:60ch}
 .why{color:var(--dim);margin:0 0 6px}
 .overview{margin:4px 0 12px;max-width:60ch}
 .providers{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
-.providers span{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;padding:4px 10px 4px 4px;border-radius:8px;background:var(--panel)}
-.providers img{width:28px;height:28px;border-radius:6px}
-.providers span.mine{outline:2px solid var(--sign)}
+.providers span,.providers a{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:14px;font-weight:700;padding:4px 10px 4px 6px;border-radius:8px;background:var(--panel);color:var(--ink);text-decoration:none;border:2px solid var(--line)}
+.providers a:hover{border-color:var(--sign)}
+.providers img{width:32px;height:32px;border-radius:6px}
+.providers i{font-style:normal;color:var(--sign)}
+.providers .mine{border-color:var(--sign);background:#1c3fa3}
 
 /* The shelf: other picks as tape spines */
 .alts{display:flex;gap:6px;align-items:flex-end;overflow-x:auto;padding:12px 10px 0;border-bottom:12px solid #6b4a2a;box-shadow:0 10px 0 #3d2914,inset 0 -2px 0 #8a6236;background:linear-gradient(#00000033,transparent 40%);border-radius:4px 4px 0 0;margin-top:4px}

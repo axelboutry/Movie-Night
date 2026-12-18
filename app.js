@@ -139,16 +139,24 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     </div>`;
   const onMine = (m) => (m.services || []).some((s) => prefs.services.includes(s));
   const notMine = (m) => (onMine(m) ? "" : `<span class="tag off">Not on your services</span>`);
+  // A service logo that opens the movie on that service.
+  function providerChip(p, mine) {
+    const inner = `${p.logo ? `<img src="${esc(p.logo)}" alt="" loading="lazy">` : ""}${esc(p.name)}${p.url ? `<i aria-hidden="true">↗</i>` : ""}`;
+    const cls = mine ? "mine" : "";
+    return p.url
+      ? `<a class="${cls}" href="${esc(p.url)}" target="_blank" rel="noopener" aria-label="Open on ${esc(p.name)}">${inner}</a>`
+      : `<span class="${cls}">${inner}</span>`;
+  }
   function store(m) {
     if (onMine(m) || !(m.store || []).length) return "";
-    return `<p class="why">Rent or buy on:</p><div class="providers">${m.store.map((p) => `<span>${p.logo ? `<img src="${esc(p.logo)}" alt="" loading="lazy">` : ""}${esc(p.name)}</span>`).join("")}</div>`;
+    return `<p class="why">Rent or buy on:</p><div class="providers">${m.store.map((p) => providerChip(p, false)).join("")}</div>`;
   }
   function providers(m) {
     const list = (m.providers || []).slice().sort((a, b) => prefs.services.includes(b.service) - prefs.services.includes(a.service));
     if (!list.length) return "";
     return `<div class="providers" aria-label="Streaming on">${list.slice(0, 6).map((p) => {
       const mine = p.service && prefs.services.includes(p.service);
-      return `<span class="${mine ? "mine" : ""}">${p.logo ? `<img src="${esc(p.logo)}" alt="" loading="lazy">` : ""}${esc(p.name)}</span>`;
+      return providerChip(p, mine);
     }).join("")}</div>`;
   }
   const chip = (id, label, on, cls = "") => `<button type="button" class="chip ${cls}" data-id="${esc(id)}" aria-pressed="${on}">${esc(label)}</button>`;
