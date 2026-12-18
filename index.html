@@ -85,6 +85,34 @@ p.lead{color:var(--dim);margin:0 0 8px;max-width:60ch}
 .progress i.on{background:var(--sign)}
 .progress i:last-of-type{margin-right:6px}
 .count{min-height:1.5em;font-size:15px}
+.door{display:flex;flex-direction:column;align-items:stretch;text-align:center;max-width:460px;margin:6vh auto 0}
+.door h1{font-size:clamp(32px,9vw,48px)}
+.door .cta{min-height:76px;font-size:22px;margin-top:18px}
+.textlink{margin:14px auto 0;background:none;border:0;color:var(--sign);font-weight:700;font-size:16px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;min-height:44px}
+.extras{display:flex;justify-content:center;gap:10px;margin-top:34px;padding-top:18px;border-top:2px dashed #ffffff26}
+.extra{min-height:40px;padding:0 14px;border-radius:999px;border:2px solid var(--line);background:transparent;color:var(--dim);font-weight:700;font-size:14px;cursor:pointer}
+.door .intro{margin:0 auto}
+.intro{font-size:18px;color:var(--ink)}
+.cta{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:72px;font-size:20px;line-height:1.1}
+.cta small{font-size:13px;font-weight:600;opacity:.85;margin-top:4px}
+.aisle-label{margin:8px 0 0;font:400 13px/1 "Bungee",Impact,sans-serif;text-transform:uppercase;color:var(--sign);letter-spacing:.04em}
+.question{margin-top:6px}
+.how{margin:0 0 4px;font-weight:700;color:var(--ink)}
+.answers{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:10px;margin-top:8px}
+.answers.multi{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+.answer{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:58px;padding:0 16px;border-radius:10px;border:2px solid var(--line);background:var(--panel);font-weight:800;font-size:17px;text-align:left;cursor:pointer;box-shadow:0 4px 0 var(--bg2)}
+.answer:hover{border-color:var(--sign)}
+.answer:active{transform:translateY(2px);box-shadow:0 2px 0 var(--bg2)}
+.answer i{font-style:normal;font-size:24px;color:var(--sign);flex:none}
+.answers.multi .answer i{display:grid;place-items:center;width:26px;height:26px;border:2px solid var(--dim);border-radius:6px;font-size:18px}
+.answer[aria-pressed=true]{background:var(--sign);border-color:var(--sign);color:var(--sign-ink)}
+.answer[aria-pressed=true] i{color:var(--sign-ink);border-color:var(--sign-ink)}
+.answer.skip[aria-pressed=true]{background:#3a1030;border-color:var(--red);color:#ffb3b8}
+.answer.skip[aria-pressed=true] span{text-decoration:line-through}
+.answer.skip[aria-pressed=true] i{color:#ffb3b8;border-color:#ffb3b8}
+.switches{margin-top:18px;padding:6px 14px;border-radius:10px;background:#08174acc}
+.watch{display:flex;align-items:center;justify-content:center;min-height:64px;font-size:20px;text-decoration:none}
+.watch-note{margin:6px 0 14px}
 .hint{font-size:14px;color:var(--dim);margin:10px 0 0;max-width:60ch}
 
 /* Pick of the night */
