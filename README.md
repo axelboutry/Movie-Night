@@ -2,10 +2,14 @@
 
 A phone-friendly movie picker. Choose your streaming services once, answer four quick questions (who's watching, mood, how much time, what to skip) and get a movie you can stream tonight, with its real poster, trailer and where it's streaming in the US.
 
-- **Just me / With others**: one pick at a time, or three posters to vote on.
+- **New Releases wall**: well-rated movies from the last nine months that are streaming on your services now.
+- **Aisles**: who's watching, mood (with optional sections like Ghosts, Slashers or Heist), decades, time and genres to skip.
+- **Because you liked…**: name a movie you love and get picks with a similar feel.
+- **Also show movies I'd have to rent or buy**: go beyond your services. Those picks are marked "Not on your services" and show where to rent or buy them.
+- **Just me / With others**: one pick at a time, or three tapes to vote on.
 - **Nah, next** and **Just pick for me**.
 - **Watchlist** and **Seen it** lists, kept on your phone. Seen movies never come up again.
-- Live data from [TMDB](https://www.themoviedb.org/) with streaming info from JustWatch.
+- Live data from [TMDB](https://www.themoviedb.org/) with streaming info from JustWatch, styled like a 90s video rental store.
 
 ## Put it online (free, about 10 minutes)
 
@@ -37,7 +41,7 @@ If you add or change the key later: Vercel project → **Settings → Environmen
 
 - `index.html`, `app.js`: the page and its screens.
 - `engine.js`: quiz options and ranking, shared by the page and the server.
-- `api/movies.js`, `api/movie.js`, `api/search.js`: small Vercel functions that call TMDB. The key stays on the server, in the `TMDB_API_KEY` environment variable, and never reaches the browser.
+- `api/movies.js`, `api/movie.js`, `api/search.js`, `api/like.js`: small Vercel functions that call TMDB. The key stays on the server, in the `TMDB_API_KEY` environment variable, and never reaches the browser.
 - `lib/tmdb.js`: turns quiz answers into TMDB searches and tidies up the results.
 
 Your services, lists and quiz answers are saved in your browser, so each phone keeps its own.
