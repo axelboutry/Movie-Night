@@ -52,7 +52,15 @@ globalThis.fetch = async (url) => {
   return json({}, 404);
 };
 const { discoverParams, discover, details, serviceFor, likeThis } = await import("../lib/tmdb.js");
-const { rank } = await import("../engine.js");
+const { rank, clashes, moodSpec } = await import("../engine.js");
+
+test("clashes finds skips that contradict a mood", () => {
+  assert.deepEqual(clashes(moodSpec("laugh"), ["comedy", "war"]), ["comedy"]);
+  assert.deepEqual(clashes(moodSpec("cry"), ["drama"]), ["drama"]);
+  assert.deepEqual(clashes(moodSpec("feelgood"), ["comedy"]), [], "feel-good has other genres");
+  assert.deepEqual(clashes(moodSpec("scary"), ["horror"]), ["horror"]);
+  assert.deepEqual(clashes(moodSpec("any"), ["comedy", "drama"]), []);
+});
 
 beforeEach(() => { calls.length = 0; });
 
@@ -156,6 +164,17 @@ test("because you liked keeps only what fits tonight", async () => {
   assert.deepEqual(noHorror.movies.map((m) => m.id), [1]);
   const eighties = await likeThis({ id: "7", services: "netflix", time: "any", anywhere: "1", decades: "1980" });
   assert.deepEqual(eighties.movies.map((m) => m.id), [2]);
+});
+
+test("new skips work and never cancel the mood", async () => {
+  const c = await discoverParams({ services: "netflix", mood: "action", skip: "comedy,documentary,western" });
+  assert.deepEqual(c.without_genres.split(",").map(Number).sort((a, b) => a - b), [27, 35, 37, 99]);
+  const laugh = await discoverParams({ services: "netflix", mood: "laugh", skip: "comedy,war" });
+  assert.equal(laugh.with_genres, "35", "Laugh out loud keeps comedy");
+  const epic = await discoverParams({ services: "netflix", mood: "epic", skip: "fantasy" });
+  assert.equal(epic.with_genres, "12", "one of two genres can go");
+  const epic2 = await discoverParams({ services: "netflix", mood: "epic", skip: "fantasy,adventure" });
+  assert.equal(epic2.with_genres, "12|14", "but not both");
 });
 
 test("needs at least one service", async () => {
