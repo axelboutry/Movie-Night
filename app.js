@@ -1,6 +1,6 @@
 // Web UI. Picking logic lives in engine.js; movie data comes from our own /api functions,
 // which talk to TMDB with the secret key so the browser never sees it.
-import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtime, rank, shuffle, reason } from "./engine.js";
+import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, clashes, moodSpec, moodsFor, runtime, rank, shuffle, reason } from "./engine.js";
 
 {
   const KEY = "movienight.v2";
@@ -179,8 +179,8 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     }).join("")}</div>`;
   }
   // Big answer buttons for the questions: › for "tap to continue", a tick box for "pick several".
-  const answers = (id, list, multi) => `<div class="answers${multi ? " multi" : ""}" id="${id}">${list.map(([v, label, on, cls]) =>
-    `<button type="button" class="answer ${cls || ""}" data-id="${esc(v)}" aria-pressed="${on}"><span>${esc(label)}</span><i aria-hidden="true">${multi ? (on ? "✓" : "") : "›"}</i></button>`).join("")}</div>`;
+  const answers = (id, list, multi) => `<div class="answers${multi ? " multi" : ""}" id="${id}">${list.map(([v, label, on, cls, note]) =>
+    `<button type="button" class="answer ${cls || ""}" data-id="${esc(v)}" aria-pressed="${on}"${note ? " disabled" : ""}><span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ""}</span><i aria-hidden="true">${multi ? (on ? "✓" : "") : "›"}</i></button>`).join("")}</div>`;
   const chip = (id, label, on, cls = "") => `<button type="button" class="chip ${cls}" data-id="${esc(id)}" aria-pressed="${on}">${esc(label)}</button>`;
   const loadingScreen = (msg) => `<p class="lead" role="status"><span class="spinner"></span>${esc(msg)}</p>`;
 
@@ -332,11 +332,19 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     if (step === 4) return `${stepHeader(4, "How much time do you have?", "Tap one to continue.")}
       ${answers("time", TIMES.map((t) => [t.id, t.name, prefs.time === t.id]))}`;
     if (step === 5) return `${stepHeader(5, "Anything you don't want tonight?", "Optional. Tap any genre to leave it out, then find your movie.")}
-      ${answers("skip", GENRES.map((g) => [g.id, g.name, prefs.skip.includes(g.id), "skip"]), true)}
+      ${skipAnswers()}
       <div class="row">
         <button type="button" class="btn go big" id="find">Find my movie</button>
       </div>`;
     return entranceScreen();
+  }
+  // Genres you can't skip because tonight's mood needs them are shown, but greyed out.
+  function skipAnswers() {
+    const mood = moodSpec(prefs.mood, prefs.kids);
+    return answers("skip", GENRES.map((g) => {
+      const blocked = !prefs.skip.includes(g.id) && clashes(mood, [...prefs.skip, g.id]).includes(g.id);
+      return [g.id, g.name, prefs.skip.includes(g.id), "skip", blocked ? `Needed for ${mood.name}` : ""];
+    }), true);
   }
   function step(n) {
     view.step = Math.max(0, Math.min(STEPS, n));
@@ -678,7 +686,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     if (group === "mood") {
       prefs.mood = id;
       prefs.sub = "";
-      const clash = prefs.skip.filter((g) => (moodSpec(id).skips || []).includes(g));
+      const clash = clashes(moodSpec(id, prefs.kids), prefs.skip);
       prefs.skip = prefs.skip.filter((g) => !clash.includes(g));
       save();
       if (moodSpec(id, prefs.kids).subs) { render(); document.querySelector(".aisle")?.scrollIntoView({ behavior: "smooth", block: "start" }); }
@@ -690,7 +698,7 @@ import { SERVICES, TIMES, GENRES, DECADES, OLD_MOODS, moodSpec, moodsFor, runtim
     if (group === "skip") {
       prefs.skip = toggleIn(prefs.skip, id);
       const mood = moodSpec(prefs.mood, prefs.kids);
-      const clash = prefs.skip.includes(id) && (mood.skips || []).includes(id);
+      const clash = prefs.skip.includes(id) && clashes(mood, prefs.skip).length > 0;
       if (clash) prefs.mood = "any";
       save();
       render();

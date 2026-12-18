@@ -108,7 +108,9 @@ p.lead{color:var(--dim);margin:0 0 8px;max-width:60ch}
 .answers{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:10px;margin-top:8px}
 .answers.multi{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
 .answer{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:58px;padding:0 16px;border-radius:10px;border:2px solid var(--line);background:var(--panel);font-weight:800;font-size:17px;text-align:left;cursor:pointer;box-shadow:0 4px 0 var(--bg2)}
-.answer:hover{border-color:var(--sign)}
+.answer:hover:not(:disabled){border-color:var(--sign)}
+.answer:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.answer small{display:block;font-size:12px;font-weight:600;color:var(--dim)}
 .answer:active{transform:translateY(2px);box-shadow:0 2px 0 var(--bg2)}
 .answer i{font-style:normal;font-size:24px;color:var(--sign);flex:none}
 .answers.multi .answer i{display:grid;place-items:center;width:26px;height:26px;border:2px solid var(--dim);border-radius:6px;font-size:18px}

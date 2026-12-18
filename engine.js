@@ -170,21 +170,38 @@ export function decadeRanges(ids = []) {
 
 // Genres you can skip tonight. Superheroes aren't a TMDB genre, so they're skipped by keyword.
 export const GENRES = [
+  { id: "comedy", name: "Comedy", tmdb: 35 },
+  { id: "action", name: "Action", tmdb: 28 },
+  { id: "adventure", name: "Adventure", tmdb: 12 },
+  { id: "thriller", name: "Thriller", tmdb: 53 },
   { id: "horror", name: "Horror", tmdb: 27 },
+  { id: "romance", name: "Romance", tmdb: 10749 },
+  { id: "drama", name: "Drama", tmdb: 18 },
+  { id: "scifi", name: "Sci-fi", tmdb: 878 },
+  { id: "fantasy", name: "Fantasy", tmdb: 14 },
   { id: "animation", name: "Animation", tmdb: 16 },
-  { id: "romance", name: "Romance", tmdb: 10749,
-    subs: [
-      { id: "romcom", name: "Rom-com", keywords: ["romantic comedy"] },
-      { id: "period", name: "Period piece", keywords: ["period drama", "19th century"] },
-      { id: "tragic", name: "Doomed love", keywords: ["tragic love", "forbidden love"] },
-    ] },
+  { id: "family", name: "Family", tmdb: 10751 },
   { id: "musical", name: "Musicals", tmdb: 10402 },
   { id: "superhero", name: "Superheroes", keyword: "superhero" },
-  { id: "scifi", name: "Sci-fi", tmdb: 878 },
-  { id: "war", name: "War", tmdb: 10752 },
   { id: "crime", name: "Crime", tmdb: 80 },
-  { id: "drama", name: "Heavy drama", tmdb: 18 },
+  { id: "mystery", name: "Mystery", tmdb: 9648 },
+  { id: "war", name: "War", tmdb: 10752 },
+  { id: "western", name: "Western", tmdb: 37 },
+  { id: "history", name: "History", tmdb: 36 },
+  { id: "documentary", name: "Documentary", tmdb: 99 },
 ];
+
+// Skips that would contradict a mood: ones it names itself, a genre it needs (all),
+// or skips that together remove every genre it could use. The mood wins over these.
+export function clashes(mood, skipIds = []) {
+  const picked = GENRES.filter((g) => skipIds.includes(g.id));
+  const out = new Set(picked.filter((g) => (mood.skips || []).includes(g.id)).map((g) => g.id));
+  for (const g of picked) if ((mood.all || []).includes(g.tmdb)) out.add(g.id);
+  const any = mood.genres || [];
+  const left = any.filter((t) => !picked.some((g) => g.tmdb === t));
+  if (any.length && !left.length) for (const g of picked) if (any.includes(g.tmdb)) out.add(g.id);
+  return [...out];
+}
 
 export const runtime = (m) => (m ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}` : "");
 
