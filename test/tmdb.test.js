@@ -16,9 +16,16 @@ globalThis.fetch = async (url) => {
     { provider_id: 1825, provider_name: "HBO Max Amazon Channel" },
   ] });
   if (u.pathname.endsWith("/search/keyword")) {
-    const known = { superhero: 9715, halloween: 3335, ghost: 162846, "based on true story": 9672 };
+    const known = { superhero: 9715, halloween: 3335, ghost: 162846, "based on true story": 9672, heist: 10051, zombie: 12377 };
     const q = u.searchParams.get("query");
     return json({ results: known[q] ? [{ id: 1, name: q + " town" }, { id: known[q], name: q }] : [] });
+  }
+  if (/\/movie\/7\/(recommendations|similar)$/.test(u.pathname)) return json({ results: u.searchParams.get("page") === "2" ? [] : [{ id: 1, vote_count: 500 }, { id: 2, vote_count: 500 }] });
+  if (u.pathname.endsWith("/movie/2")) return json({ id: 2, title: "B", release_date: "1985-01-01", runtime: 95, genres: [{ id: 27, name: "Horror" }],
+    "watch/providers": { results: { US: { rent: [{ provider_name: "Apple TV", logo_path: "/a.png" }] } } } });
+  if (u.pathname.endsWith("/discover/movie")) {
+    const gte = u.searchParams.get("primary_release_date.gte") || "";
+    if (gte) return json({ page: 1, total_pages: gte.startsWith("1980") ? 2 : 1, total_results: gte.startsWith("1980") ? 30 : 10, results: [{ id: Number(gte.slice(0, 4)), title: gte }] });
   }
   if (u.pathname.endsWith("/discover/movie")) return json({ page: 1, total_pages: 900, total_results: 18000, results: [{ id: 1, title: "A", release_date: "2020-01-01", poster_path: "/a.jpg" }] });
   if (u.pathname.endsWith("/movie/1")) return json({
@@ -30,7 +37,7 @@ globalThis.fetch = async (url) => {
   });
   return json({}, 404);
 };
-const { discoverParams, discover, details, serviceFor } = await import("../lib/tmdb.js");
+const { discoverParams, discover, details, serviceFor, likeThis } = await import("../lib/tmdb.js");
 const { rank } = await import("../engine.js");
 
 beforeEach(() => { calls.length = 0; });
@@ -96,6 +103,45 @@ test("A classic looks for older, well-loved movies", async () => {
   assert.equal(p["primary_release_date.lte"], "1999-12-31");
   assert.equal(p["vote_count.gte"], 1500);
   assert.equal(p.sort_by, "vote_count.desc");
+});
+
+test("an aisle section narrows the mood by keyword", async () => {
+  const p = await discoverParams({ services: "netflix", mood: "action", sub: "heist", skip: "superhero" });
+  assert.equal(p.with_genres, "28");
+  assert.equal(p.with_keywords, "10051");
+  const z = await discoverParams({ services: "netflix", mood: "scary", sub: "zombies" });
+  assert.equal(z.with_keywords, "12377");
+  const none = await discoverParams({ services: "netflix", mood: "scary", sub: "folk" });
+  assert.equal(none.with_keywords, "", "unknown keywords fall back to the whole aisle");
+});
+
+test("rent or buy drops the service filter", async () => {
+  const p = await discoverParams({ services: "netflix", anywhere: "1" });
+  assert.equal(p.with_watch_providers, undefined);
+  assert.match(p.with_watch_monetization_types, /rent/);
+});
+
+test("decades next to each other are one range, others take turns", async () => {
+  const one = await discoverParams({ services: "netflix", decades: "1980,1990" });
+  assert.equal(one["primary_release_date.gte"], "1980-01-01");
+  assert.equal(one["primary_release_date.lte"], "1999-12-31");
+  const r = await discover({ services: "netflix", decades: "1980,2010" }, { full: false });
+  assert.equal(r.totalResults, 40);
+  assert.equal(r.totalPages, 3);
+  const p2 = await discover({ services: "netflix", decades: "1980,2010", page: "2" }, { full: false });
+  assert.equal(p2.movies[0].title, "2010-01-01");
+});
+
+test("because you liked keeps only what fits tonight", async () => {
+  const mine = await likeThis({ id: "7", services: "netflix", time: "any" });
+  assert.deepEqual(mine.movies.map((m) => m.id), [1]);
+  const anywhere = await likeThis({ id: "7", services: "netflix", time: "any", anywhere: "1" });
+  assert.deepEqual(anywhere.movies.map((m) => m.id), [1, 2]);
+  assert.equal(anywhere.movies[1].store[0].name, "Apple TV");
+  const noHorror = await likeThis({ id: "7", services: "netflix", time: "any", anywhere: "1", skip: "horror" });
+  assert.deepEqual(noHorror.movies.map((m) => m.id), [1]);
+  const eighties = await likeThis({ id: "7", services: "netflix", time: "any", anywhere: "1", decades: "1980" });
+  assert.deepEqual(eighties.movies.map((m) => m.id), [2]);
 });
 
 test("needs at least one service", async () => {
