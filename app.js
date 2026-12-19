@@ -757,8 +757,13 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
     if (b.id === "lb-off") { prefs.letterboxd = null; save(); render(); return toast("Disconnected. Your seen-it list stays as it is."); }
     if (b.id === "open-new" || b.id === "open-like") { view.extra = b.id === "open-new" ? "new" : "like"; render(); return window.scrollTo({ top: 0 }); }
     if (b.id === "extra-back") { view.extra = null; return render(); }
-    // Straight to the language aisle; the other answers keep what you picked last time.
-    if (b.id === "open-world") return step(5);
+    if (b.id === "open-world") {
+      // The whole quiz, with foreign languages already picked (you can change them in aisle 5).
+      if (!prefs.langs.length || prefs.langs.includes("en")) prefs.langs = [...FOREIGN];
+      save();
+      step(1);
+      return toast("World cinema: every foreign language is picked. Change it on question 5.");
+    }
     if (b.id === "back") return step(view.step - 1);
     if (b.id === "step-next" || b.id === "step-skip") return step(view.step + 1);
     if (group === "tabs") { view.tab = id; return render(); }
