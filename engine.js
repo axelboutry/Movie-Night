@@ -12,138 +12,77 @@ export const SERVICES = [
   { id: "paramount", name: "Paramount+", color: "#0064ff" },
 ];
 
-// TMDB genre ids: 28 Action, 12 Adventure, 16 Animation, 35 Comedy, 80 Crime, 99 Documentary,
-// 18 Drama, 10751 Family, 14 Fantasy, 36 History, 27 Horror, 10402 Music, 9648 Mystery,
-// 10749 Romance, 878 Science Fiction, 53 Thriller, 10752 War.
-//
-// Each mood is a TMDB search:
-//   genres    any of these genres          all       every one of these genres
-//   keywords  any of these TMDB keywords   fallback  genres to use if no keyword is found
-//   avoid     genres left out              extra     other /discover filters
-//   skips     "Skip tonight" chips that contradict the mood (picking one turns the other off)
-//   kids      replaces the above when "Kids are watching too" is on
-//   months    only offered in these months (0 = January)
-//   subs      optional sections of the aisle (Ghosts, Slashers...), each a set of TMDB keywords
-export const MOODS = [
-  { id: "laugh", name: "Laugh out loud", genres: [35], avoid: [27, 18, 10752],
-    subs: [
-      { id: "romcom", name: "Rom-com", keywords: ["romantic comedy"] },
-      { id: "spoof", name: "Spoofs", keywords: ["spoof", "parody"] },
-      { id: "dark", name: "Dark comedy", keywords: ["dark comedy", "black comedy"] },
-      { id: "buddy", name: "Buddy comedy", keywords: ["buddy comedy"] },
-      { id: "mock", name: "Mockumentary", keywords: ["mockumentary"] },
-    ] },
-  { id: "feelgood", name: "Feel-good", genres: [35, 10751, 10749, 10402], avoid: [27, 53, 80, 10752], extra: { "vote_average.gte": 7 } },
-  { id: "romance", name: "Romantic", genres: [10749], avoid: [27, 53], skips: ["romance"],
-    subs: [
-      { id: "romcom", name: "Rom-com", keywords: ["romantic comedy"] },
-      { id: "period", name: "Period piece", keywords: ["period drama", "19th century"] },
-      { id: "tragic", name: "Doomed love", keywords: ["tragic love", "forbidden love"] },
-    ] },
-  { id: "cry", name: "A good cry", all: [18], avoid: [35, 27, 28], skips: ["drama"], extra: { "vote_average.gte": 7 },
-    subs: [
-      { id: "family", name: "Family ties", keywords: ["family relationships", "father son relationship", "mother daughter relationship"] },
-      { id: "illness", name: "Illness", keywords: ["cancer", "terminal illness"] },
-      { id: "animals", name: "Animals", keywords: ["dog", "pet"] },
-      { id: "war", name: "War stories", keywords: ["world war ii", "world war i"] },
-    ] },
-  { id: "thrill", name: "Edge-of-seat thriller", genres: [53], avoid: [27, 10751, 16, 35],
-    subs: [
-      { id: "heist", name: "Heist", keywords: ["heist"] },
-      { id: "spy", name: "Spies", keywords: ["spy", "espionage"] },
-      { id: "psych", name: "Psychological", keywords: ["psychological thriller"] },
-      { id: "survival", name: "Survival", keywords: ["survival"] },
-      { id: "conspiracy", name: "Conspiracy", keywords: ["conspiracy"] },
-      { id: "killer", name: "Serial killer", keywords: ["serial killer"] },
-    ] },
-  { id: "mystery", name: "Whodunit", genres: [9648], keywords: ["whodunit", "murder mystery", "detective"], fallback: [9648], avoid: [27],
-    subs: [
-      { id: "detective", name: "Detective", keywords: ["detective", "private detective"] },
-      { id: "murder", name: "Murder mystery", keywords: ["murder mystery", "whodunit"] },
-      { id: "noir", name: "Noir", keywords: ["film noir", "neo-noir"] },
-    ] },
-  { id: "mind", name: "Mind-bending", genres: [878, 9648, 53], keywords: ["twist ending", "time travel", "time loop", "parallel world", "alternate reality", "dream", "simulated reality"], avoid: [10751, 16], skips: [],
-    subs: [
-      { id: "time", name: "Time travel", keywords: ["time travel", "time loop"] },
-      { id: "twist", name: "Twist ending", keywords: ["twist ending"] },
-      { id: "worlds", name: "Other worlds", keywords: ["parallel world", "alternate reality", "simulated reality"] },
-      { id: "dreams", name: "Dreams", keywords: ["dream", "lucid dreaming"] },
-    ] },
-  { id: "true", name: "True story", keywords: ["based on true story", "biography", "based on real events"], fallback: [36], avoid: [27, 16, 99],
-    subs: [
-      { id: "sports", name: "Sports", keywords: ["sports", "boxing", "basketball", "baseball"] },
-      { id: "crime", name: "Crime", keywords: ["true crime", "con artist", "heist"] },
-      { id: "war", name: "War", keywords: ["world war ii", "world war i"] },
-      { id: "music", name: "Music", keywords: ["musician", "rock band", "singer"] },
-    ] },
-  { id: "action", name: "Big action", genres: [28], avoid: [27],
-    subs: [
-      { id: "martial", name: "Martial arts", keywords: ["martial arts", "kung fu"] },
-      { id: "heist", name: "Heist", keywords: ["heist"] },
-      { id: "spy", name: "Spies", keywords: ["spy", "secret agent"] },
-      { id: "disaster", name: "Disaster", keywords: ["disaster", "natural disaster"] },
-      { id: "cars", name: "Car chases", keywords: ["car chase", "street racing"] },
-      { id: "heroes", name: "Superheroes", keywords: ["superhero"] },
-      { id: "revenge", name: "Revenge", keywords: ["revenge"] },
-    ] },
-  { id: "epic", name: "Epic adventure", genres: [12, 14], avoid: [27, 35],
-    subs: [
-      { id: "space", name: "Space", keywords: ["space", "outer space", "space opera"] },
-      { id: "swords", name: "Swords and sorcery", keywords: ["sword and sorcery", "dragon", "wizard"] },
-      { id: "treasure", name: "Treasure hunt", keywords: ["treasure hunt", "treasure"] },
-      { id: "history", name: "Historical epic", keywords: ["ancient rome", "medieval", "ancient greece"] },
-    ] },
-  { id: "animated", name: "Animated", all: [16], skips: ["animation"],
-    subs: [
-      { id: "stop", name: "Stop-motion", keywords: ["stop motion"] },
-      { id: "anime", name: "Anime", keywords: ["anime"] },
-      { id: "musical", name: "Musicals", keywords: ["musical"] },
-    ] },
-  { id: "holiday", name: "Christmas movie", keywords: ["christmas", "christmas eve", "santa claus"], fallback: [10751], avoid: [27], months: [10, 11] },
-  { id: "classic", name: "A classic", extra: { "primary_release_date.lte": "1999-12-31", "vote_average.gte": 7.5, "vote_count.gte": 1500 }, sort: "vote_count.desc" },
-  {
-    id: "scary", name: "Scare me", genres: [27], skips: ["horror"],
-    subs: [
-      { id: "ghosts", name: "Ghosts", keywords: ["ghost", "haunting", "haunted house"] },
-      { id: "slashers", name: "Slashers", keywords: ["slasher", "serial killer"] },
-      { id: "zombies", name: "Zombies", keywords: ["zombie"] },
-      { id: "vampires", name: "Vampires", keywords: ["vampire"] },
-      { id: "body", name: "Body horror", keywords: ["body horror"] },
-      { id: "possession", name: "Possession", keywords: ["demonic possession", "exorcism"] },
-      { id: "folk", name: "Folk horror", keywords: ["folk horror", "cult"] },
-      { id: "creatures", name: "Creature feature", keywords: ["creature", "giant monster"] },
-      { id: "found", name: "Found footage", keywords: ["found footage"] },
-    ],
-    kids: {
-      name: "Spooky, kid-safe", genres: [10751, 16, 14], keywords: ["halloween", "ghost", "monster", "witch", "haunted house", "vampire", "werewolf", "skeleton"], fallback: [10751, 16], avoid: [], allowHorror: true,
-      subs: [
-        { id: "ghosts", name: "Ghosts", keywords: ["ghost"] },
-        { id: "monsters", name: "Monsters", keywords: ["monster"] },
-        { id: "witches", name: "Witches", keywords: ["witch"] },
-        { id: "halloween", name: "Halloween", keywords: ["halloween"] },
-      ],
-    },
-  },
-  { id: "any", name: "Surprise me" },
+// What you want tonight is a set of picks, each one included or left out:
+//   genres  TMDB genres (Superheroes is a TMDB keyword, not a genre)
+//   themes  narrower ideas (Heist, Ghosts, Time travel...), each a set of TMDB keywords
+// Included picks match "any" (OR) or "all" (AND); left-out picks are always NOT.
+// Theme ids start with "t:" so they never collide with genre ids.
+export const THEMES = [
+  { id: "t:heist", name: "Heist", keywords: ["heist"] },
+  { id: "t:spy", name: "Spies", keywords: ["spy", "espionage", "secret agent"] },
+  { id: "t:twist", name: "Twist ending", keywords: ["twist ending"] },
+  { id: "t:time", name: "Time travel", keywords: ["time travel", "time loop"] },
+  { id: "t:worlds", name: "Other worlds", keywords: ["parallel world", "alternate reality", "simulated reality"] },
+  { id: "t:space", name: "Space", keywords: ["space", "outer space", "space opera"] },
+  { id: "t:true", name: "Based on a true story", keywords: ["based on true story", "biography", "based on real events"] },
+  { id: "t:sports", name: "Sports", keywords: ["sports", "boxing", "basketball", "baseball"] },
+  { id: "t:music", name: "Music and bands", keywords: ["musician", "rock band", "singer"] },
+  { id: "t:romcom", name: "Rom-com", keywords: ["romantic comedy"] },
+  { id: "t:spoof", name: "Spoofs", keywords: ["spoof", "parody"] },
+  { id: "t:dark", name: "Dark comedy", keywords: ["dark comedy", "black comedy"] },
+  { id: "t:buddy", name: "Buddy comedy", keywords: ["buddy comedy"] },
+  { id: "t:martial", name: "Martial arts", keywords: ["martial arts", "kung fu"] },
+  { id: "t:cars", name: "Car chases", keywords: ["car chase", "street racing"] },
+  { id: "t:disaster", name: "Disaster", keywords: ["disaster", "natural disaster"] },
+  { id: "t:revenge", name: "Revenge", keywords: ["revenge"] },
+  { id: "t:survival", name: "Survival", keywords: ["survival"] },
+  { id: "t:conspiracy", name: "Conspiracy", keywords: ["conspiracy"] },
+  { id: "t:psych", name: "Psychological", keywords: ["psychological thriller"] },
+  { id: "t:killer", name: "Serial killer", keywords: ["serial killer"] },
+  { id: "t:whodunit", name: "Whodunit", keywords: ["whodunit", "murder mystery"] },
+  { id: "t:detective", name: "Detectives", keywords: ["detective", "private detective"] },
+  { id: "t:noir", name: "Noir", keywords: ["film noir", "neo-noir"] },
+  { id: "t:swords", name: "Swords and sorcery", keywords: ["sword and sorcery", "dragon", "wizard"] },
+  { id: "t:epic", name: "Historical epic", keywords: ["ancient rome", "medieval", "ancient greece"] },
+  { id: "t:period", name: "Period piece", keywords: ["period drama", "19th century"] },
+  { id: "t:wars", name: "World wars", keywords: ["world war ii", "world war i"] },
+  { id: "t:ghosts", name: "Ghosts", keywords: ["ghost", "haunting", "haunted house"] },
+  { id: "t:slasher", name: "Slashers", keywords: ["slasher"] },
+  { id: "t:zombies", name: "Zombies", keywords: ["zombie"] },
+  { id: "t:vampires", name: "Vampires", keywords: ["vampire"] },
+  { id: "t:possession", name: "Possession", keywords: ["demonic possession", "exorcism"] },
+  { id: "t:creatures", name: "Monsters", keywords: ["creature", "giant monster", "monster"] },
+  { id: "t:body", name: "Body horror", keywords: ["body horror"] },
+  { id: "t:found", name: "Found footage", keywords: ["found footage"] },
+  { id: "t:anime", name: "Anime", keywords: ["anime"] },
+  { id: "t:stop", name: "Stop-motion", keywords: ["stop motion"] },
+  { id: "t:animals", name: "Animals", keywords: ["dog", "pet", "animal"] },
+  { id: "t:christmas", name: "Christmas", keywords: ["christmas", "christmas eve", "santa claus"] },
 ];
 
-// The mood as it applies tonight: the kids version when kids are watching.
-export function moodSpec(id, kids) {
-  const m = MOODS.find((x) => x.id === id) || MOODS.find((x) => x.id === "any");
-  return kids && m.kids ? { ...m, ...m.kids, id: m.id } : m;
+// Quick moods: one tap fills in the picks, which you can then change.
+export const PRESETS = [
+  { id: "laugh", name: "Laugh out loud", want: ["comedy"], no: ["horror", "war"] },
+  { id: "feelgood", name: "Feel-good", want: ["comedy", "family", "romance", "musical"], no: ["horror", "thriller", "crime", "war"] },
+  { id: "scary", name: "Scare me", want: ["horror"] },
+  { id: "thrill", name: "Edge of my seat", want: ["thriller"], no: ["horror", "family", "animation", "comedy"] },
+  { id: "mind", name: "Mind-bending", want: ["t:twist", "t:time", "t:worlds"], no: ["family", "animation"] },
+  { id: "cry", name: "A good cry", want: ["drama"], no: ["comedy", "horror", "action"] },
+  { id: "romance", name: "Romantic", want: ["romance"], no: ["horror", "thriller"] },
+  { id: "action", name: "Big action", want: ["action"], no: ["horror"] },
+  { id: "epic", name: "Epic adventure", want: ["adventure", "fantasy"], no: ["horror", "comedy"] },
+  { id: "true", name: "True story", want: ["t:true"], no: ["horror", "animation", "documentary"] },
+  { id: "whodunit", name: "Whodunit", want: ["mystery"], no: ["horror"] },
+  { id: "christmas", name: "Christmas", want: ["t:christmas"], no: ["horror"], months: [10, 11] },
+];
+export const presetsFor = (month = new Date().getMonth()) => PRESETS.filter((p) => !p.months || p.months.includes(month));
+
+// Older saved moods, turned into picks.
+export const OLD_MOODS = { feels: "cry", cozy: "feelgood", holiday: "christmas", mystery: "whodunit", animated: null, classic: null, any: null };
+export function fromOldMood(id) {
+  const p = PRESETS.find((x) => x.id === (id in OLD_MOODS ? OLD_MOODS[id] : id));
+  return p ? { want: [...p.want], no: [...(p.no || [])] } : { want: [], no: [] };
 }
-
-// Moods to offer this month (seasonal ones only in season).
-export const moodsFor = (month = new Date().getMonth()) => MOODS.filter((m) => !m.months || m.months.includes(month));
-
-// Older saved answers, mapped to today's moods.
-export const OLD_MOODS = { feels: "cry", cozy: "feelgood" };
-
-export const TIMES = [
-  { id: "short", name: "Under 1h 45", max: 105 },
-  { id: "mid", name: "Up to 2h 15", max: 135 },
-  { id: "any", name: "Long is fine", max: 999 },
-];
 
 export const DECADES = [
   { id: "old", name: "Before 1960", from: 1900, to: 1959 },
@@ -188,39 +127,53 @@ export function decadeRanges(ids = []) {
   return out;
 }
 
-// Genres you can skip tonight. Superheroes aren't a TMDB genre, so they're skipped by keyword.
+// Genres to include or leave out. Superheroes aren't a TMDB genre, so they go by keyword.
+// tv: the closest TMDB TV genre; tvKeyword: for genres TV doesn't have.
 export const GENRES = [
-  { id: "comedy", name: "Comedy", tmdb: 35 },
-  { id: "action", name: "Action", tmdb: 28 },
-  { id: "adventure", name: "Adventure", tmdb: 12 },
-  { id: "thriller", name: "Thriller", tmdb: 53 },
-  { id: "horror", name: "Horror", tmdb: 27 },
-  { id: "romance", name: "Romance", tmdb: 10749 },
-  { id: "drama", name: "Drama", tmdb: 18 },
-  { id: "scifi", name: "Sci-fi", tmdb: 878 },
-  { id: "fantasy", name: "Fantasy", tmdb: 14 },
-  { id: "animation", name: "Animation", tmdb: 16 },
-  { id: "family", name: "Family", tmdb: 10751 },
-  { id: "musical", name: "Musicals", tmdb: 10402 },
+  { id: "comedy", name: "Comedy", tmdb: 35, tv: 35 },
+  { id: "action", name: "Action", tmdb: 28, tv: 10759 },
+  { id: "adventure", name: "Adventure", tmdb: 12, tv: 10759 },
+  { id: "thriller", name: "Thriller", tmdb: 53, tvKeyword: "thriller" },
+  { id: "horror", name: "Horror", tmdb: 27, tvKeyword: "horror" },
+  { id: "romance", name: "Romance", tmdb: 10749, tvKeyword: "romance" },
+  { id: "drama", name: "Drama", tmdb: 18, tv: 18 },
+  { id: "scifi", name: "Sci-fi", tmdb: 878, tv: 10765 },
+  { id: "fantasy", name: "Fantasy", tmdb: 14, tv: 10765 },
+  { id: "animation", name: "Animation", tmdb: 16, tv: 16 },
+  { id: "family", name: "Family", tmdb: 10751, tv: 10751 },
+  { id: "musical", name: "Musicals", tmdb: 10402, tvKeyword: "musical" },
   { id: "superhero", name: "Superheroes", keyword: "superhero" },
-  { id: "crime", name: "Crime", tmdb: 80 },
-  { id: "mystery", name: "Mystery", tmdb: 9648 },
-  { id: "war", name: "War", tmdb: 10752 },
-  { id: "western", name: "Western", tmdb: 37 },
-  { id: "history", name: "History", tmdb: 36 },
-  { id: "documentary", name: "Documentary", tmdb: 99 },
+  { id: "crime", name: "Crime", tmdb: 80, tv: 80 },
+  { id: "mystery", name: "Mystery", tmdb: 9648, tv: 9648 },
+  { id: "war", name: "War", tmdb: 10752, tv: 10768 },
+  { id: "western", name: "Western", tmdb: 37, tv: 37 },
+  { id: "history", name: "History", tmdb: 36, tvKeyword: "history" },
+  { id: "documentary", name: "Documentary", tmdb: 99, tv: 99 },
 ];
 
-// Skips that would contradict a mood: ones it names itself, a genre it needs (all),
-// or skips that together remove every genre it could use. The mood wins over these.
-export function clashes(mood, skipIds = []) {
-  const picked = GENRES.filter((g) => skipIds.includes(g.id));
-  const out = new Set(picked.filter((g) => (mood.skips || []).includes(g.id)).map((g) => g.id));
-  for (const g of picked) if ((mood.all || []).includes(g.tmdb)) out.add(g.id);
-  const any = mood.genres || [];
-  const left = any.filter((t) => !picked.some((g) => g.tmdb === t));
-  if (any.length && !left.length) for (const g of picked) if (any.includes(g.tmdb)) out.add(g.id);
-  return [...out];
+export const PICKS = [...GENRES, ...THEMES];
+export const pickName = (id) => PICKS.find((p) => p.id === id)?.name || id;
+
+// Picks in plain words: "Comedy and Action, not Romance".
+export function describe({ want = [], no = [], match = "any" } = {}) {
+  const join = (ids, word) => {
+    const names = ids.map(pickName);
+    return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names.at(-1)}`;
+  };
+  const yes = join(want, match === "all" ? "and" : "or");
+  const not = no.length ? `not ${join(no, "or")}` : "";
+  return [yes, not].filter(Boolean).join(", ");
+}
+
+// Runtime range, in minutes. The top of the slider means no limit.
+export const RUNTIME = { min: 60, max: 240, step: 15 };
+export function runtimeLabel(min, max) {
+  const lo = min > RUNTIME.min ? runtime(min) : "";
+  const hi = max < RUNTIME.max ? runtime(max) : "";
+  if (lo && hi) return `Between ${lo} and ${hi}`;
+  if (hi) return `Up to ${hi}`;
+  if (lo) return `At least ${lo}`;
+  return "Any length";
 }
 
 export const runtime = (m) => (m ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}` : "");
@@ -252,14 +205,13 @@ export function shuffle(list, rand = Math.random) {
 // A short line on why this movie came up.
 export function reason(m, prefs) {
   const bits = [];
-  const mood = moodSpec(prefs.mood, prefs.kids);
   if (prefs.liked) bits.push(`because you liked ${prefs.liked}`);
-  else if (mood.id !== "any") {
-    const sub = (mood.subs || []).find((x) => x.id === prefs.sub);
-    bits.push(mood.name.toLowerCase() + (sub ? `: ${sub.name.toLowerCase()}` : ""));
+  else {
+    const what = describe({ want: prefs.want, no: prefs.skip, match: prefs.match });
+    if (what) bits.push(what.toLowerCase());
   }
   if ((prefs.watch || []).includes(m.id)) bits.push("on your watchlist");
-  if (prefs.kids) bits.push("rated G or PG");
+  if (prefs.kids) bits.push(m.kind === "tv" ? "fine for kids" : "rated G or PG");
   const on = SERVICES.filter((s) => (m.services || []).includes(s.id) && (prefs.services || []).includes(s.id));
   if (on.length) bits.push("on " + on.map((s) => s.name).join(" and "));
   return bits.join(", ");

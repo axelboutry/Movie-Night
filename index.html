@@ -119,6 +119,36 @@ p.lead{color:var(--dim);margin:0 0 8px;max-width:60ch}
 .answer.skip[aria-pressed=true]{background:#3a1030;border-color:var(--red);color:#ffb3b8}
 .answer.skip[aria-pressed=true] span{text-decoration:line-through}
 .answer.skip[aria-pressed=true] i{color:#ffb3b8;border-color:#ffb3b8}
+/* Include / leave out picker */
+.presets{margin-bottom:18px}
+.presets .chip{min-height:40px;font-size:15px}
+.picks{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.pick{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px 0 10px;border-radius:999px;border:2px solid var(--line);background:var(--panel);color:var(--ink);font-weight:700;font-size:15px;cursor:pointer}
+.pick i{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;border:2px solid var(--dim);font-style:normal;font-size:13px}
+.pick.want{background:var(--sign);border-color:var(--sign);color:var(--sign-ink)}
+.pick.want i{border-color:var(--sign-ink)}
+.pick.no{background:#3a1030;border-color:var(--red);color:#ffb3b8;text-decoration:line-through}
+.pick.no i{border-color:#ffb3b8;text-decoration:none}
+.themes{margin:4px 0 14px}
+.themes summary{cursor:pointer;font-weight:700;color:var(--sign);min-height:44px;display:flex;align-items:center;gap:6px}
+.themes summary small{color:var(--dim);font-weight:600}
+.themes .picks{margin-top:8px}
+.match{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:6px 0 10px;font-weight:700}
+.summary{margin:8px 0 0;padding:12px 14px;border-radius:10px;background:#08174acc;font-size:16px}
+.summary b{color:var(--sign)}
+.summary .textlink{margin:0 0 0 8px;min-height:0;font-size:14px}
+/* Runtime range */
+.range{max-width:520px;padding:16px;border-radius:12px;background:#08174acc}
+.range-label{margin:0 0 12px;font:400 20px/1.2 "Bungee",Impact,sans-serif;color:var(--sign)}
+.range label{display:grid;gap:6px;margin-bottom:14px;font-weight:700}
+.range input[type=range]{width:100%;accent-color:var(--sign);height:32px}
+/* Reviews */
+.reviews{margin-top:18px}
+.reviews h2{margin-bottom:8px}
+.reviews blockquote{margin:0 0 10px;padding:12px 14px;border-left:4px solid var(--sign);border-radius:6px;background:#08174acc}
+.reviews blockquote p{margin:0 0 6px;line-height:1.45}
+.reviews footer{font-size:13px;color:var(--dim)}
+.reviews a{color:var(--sign);font-weight:700}
 .switches{margin-top:18px;padding:6px 14px;border-radius:10px;background:#08174acc}
 .watch{display:flex;align-items:center;justify-content:center;min-height:64px;font-size:20px;text-decoration:none}
 .watch-note{margin:6px 0 14px}
