@@ -227,13 +227,15 @@ export const runtime = (m) => (m ? `${Math.floor(m / 60)}h ${String(m % 60).padS
 
 // Ranks a page of movies for tonight: keeps TMDB's popularity order roughly,
 // adds some randomness so the same quiz doesn't always give the same answer,
-// drops anything already seen and boosts the watchlist.
+// drops anything already seen, boosts the watchlist and better-rated movies, and sends ones
+// you passed on before to the back.
 export function rank(movies, prefs, rand = Math.random) {
   const seen = new Set(prefs.seen || []);
   const watch = new Set(prefs.watch || []);
+  const passed = new Set(prefs.passed || []);
   return movies
     .filter((m) => !seen.has(m.id))
-    .map((m, i) => ({ m, score: i - rand() * 8 - ((m.rating || 6.5) - 6.5) * 4 - (watch.has(m.id) ? 6 : 0) - (prefs.anywhere && (m.services || []).some((s) => (prefs.services || []).includes(s)) ? 3 : 0) }))
+    .map((m, i) => ({ m, score: i - rand() * 8 - ((m.rating || 6.5) - 6.5) * 4 - (watch.has(m.id) ? 6 : 0) + (passed.has(m.id) ? 40 : 0) - (prefs.anywhere && (m.services || []).some((s) => (prefs.services || []).includes(s)) ? 3 : 0) }))
     .sort((a, b) => a.score - b.score)
     .map((x) => x.m);
 }

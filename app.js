@@ -1,6 +1,6 @@
 // Web UI. Picking logic lives in engine.js; movie data comes from our own /api functions,
 // which talk to TMDB with the secret key so the browser never sees it.
-import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashes, moodSpec, moodsFor, runtime, rank, shuffle, reason } from "./engine.js";
+import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashes, moodSpec, moodsFor, runtime, rank, reason } from "./engine.js";
 
 {
   const KEY = "movienight.v2";
@@ -8,7 +8,7 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // saved: a small card (title, year, poster) for every movie on your lists, so lists show without a lookup.
-  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], langs: [], saved: {}, mode: "solo", kids: false, anywhere: false, mood: "any", sub: "", time: "mid", letterboxd: null, ratings: {} };
+  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], langs: [], passed: [], saved: {}, mode: "solo", kids: false, anywhere: false, mood: "any", sub: "", time: "mid", letterboxd: null, ratings: {} };
   let prefs = { ...DEFAULT_PREFS };
   let view = {
     screen: "quiz", tab: "watch", ranked: [], idx: 0, chosen: null,
@@ -29,6 +29,7 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
     try { p = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { p = { ...DEFAULT_PREFS }; }
     p.mood = OLD_MOODS[p.mood] || p.mood;
     if (!Array.isArray(p.decades)) p.decades = [];
+    if (!Array.isArray(p.passed)) p.passed = [];
     if (!Array.isArray(p.langs)) p.langs = [];
     if (!p.ratings || typeof p.ratings !== "object") p.ratings = {};
     if (!moodsFor().some((m) => m.id === p.mood)) p.mood = "any";
@@ -60,12 +61,19 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
   }
 
   // Loads the next page of matches for the current query and adds them to the queue.
+  // The first page is picked at random so a search doesn't open on the same movies every time;
+  // after that it carries on from there (wrapping round to page 1).
   async function loadMore(randomPage = false) {
     if (view.more) return;
     const { query } = view;
     let page;
-    if (randomPage) page = 1 + Math.floor(Math.random() * Math.min(view.totalPages || 1, 10));
-    else for (page = 1; view.pages.includes(page); page++);
+    if (randomPage) page = 1 + Math.floor(Math.random() * Math.min(view.totalPages || 1, 15));
+    else {
+      const total = view.totalPages || 1;
+      const start = view.pages[0] || 1;
+      page = start;
+      for (let i = 0; i < total && view.pages.includes(page); i++) page = (page % total) + 1;
+    }
     if (view.totalPages && page > view.totalPages) return;
     view.more = true;
     try {
@@ -75,7 +83,7 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
       view.pages = [...view.pages, page];
       for (const m of data.movies) movies.set(m.id, m);
       const fresh = data.movies.filter((m) => !view.ranked.includes(m.id));
-      const ordered = randomPage ? shuffle(fresh.filter((m) => !prefs.seen.includes(m.id))) : rank(fresh, prefs);
+      const ordered = rank(fresh, prefs);
       view.ranked = [...view.ranked, ...ordered.map((m) => m.id)];
     } finally {
       view.more = false;
@@ -619,17 +627,10 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
     view.idx = 0;
     view.more = false;
   }
-  function find() {
-    busy("Finding your movie…", async () => {
-      startQueue(quizQuery());
-      await loadMore();
-      view.screen = "results";
-      topUp();
-    });
-  }
-  function random() {
-    busy("Picking something for you…", async () => {
-      const query = quizQuery({ ...prefs, mood: "any" });
+  function find() { shuffleFrom(quizQuery(), "Finding your movie…"); }
+  function random() { shuffleFrom(quizQuery({ ...prefs, mood: "any" }), "Picking something for you…"); }
+  function shuffleFrom(query, msg) {
+    busy(msg, async () => {
       startQueue(query);
       const first = await api("movies", { ...query, lite: "1" });
       view.totalPages = first.totalPages;
@@ -670,6 +671,12 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
       view.chosen = id;
       view.screen = "chosen";
     });
+  }
+  // Movies you said "not this one" to go to the back of the line next time (last 300 kept).
+  function passOn(id) {
+    if (!id) return;
+    prefs.passed = [...prefs.passed.filter((x) => x !== id), id].slice(-300);
+    save();
   }
   const toggleIn = (arr, id) => (arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id]);
   const nameOf = (id) => lookup(id)?.title || "That movie";
@@ -739,8 +746,8 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
     if (b.id === "find") return find();
     if (b.id === "random") return random();
     if (b.id === "again") { view.step = 1; return go("quiz"); }
-    if (b.id === "next") { view.idx++; render(); return topUp(); }
-    if (b.id === "next3") { view.idx += 3; render(); window.scrollTo({ top: 0 }); return topUp(); }
+    if (b.id === "next") { passOn(view.ranked[view.idx]); view.idx++; render(); return topUp(); }
+    if (b.id === "next3") { view.ranked.slice(view.idx, view.idx + 3).forEach(passOn); view.idx += 3; render(); window.scrollTo({ top: 0 }); return topUp(); }
     if (b.dataset.jump) {
       const r = [...view.ranked];
       const cur = r.splice(view.idx, 1)[0];
