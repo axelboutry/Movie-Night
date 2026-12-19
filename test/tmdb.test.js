@@ -68,7 +68,7 @@ globalThis.fetch = async (url) => {
   return json({}, 404);
 };
 const { discoverParams, discover, details, serviceFor, likeThis } = await import("../lib/tmdb.js");
-const { rank, describe, fromOldMood, runtimeLabel } = await import("../engine.js");
+const { rank, describe, describeMoods, wantFor, neededBy, fromOld, runtimeLabel } = await import("../engine.js");
 
 test("picks read as plain words", () => {
   assert.equal(describe({ want: ["comedy", "action"], match: "all" }), "Comedy and Action");
@@ -77,10 +77,20 @@ test("picks read as plain words", () => {
   assert.equal(describe({}), "");
 });
 
-test("old saved moods become picks", () => {
-  assert.deepEqual(fromOldMood("laugh"), { want: ["comedy"], no: ["horror", "war"] });
-  assert.deepEqual(fromOldMood("feels"), { want: ["drama"], no: ["comedy", "horror", "action"] });
-  assert.deepEqual(fromOldMood("any"), { want: [], no: [] });
+test("moods only add, and can be mixed with any or all", () => {
+  assert.deepEqual(wantFor({ moods: ["action", "scary"] }), ["action", "horror"]);
+  assert.deepEqual(wantFor({ moods: ["action", "scary"], match: "all" }), ["action", "horror"], "action horror");
+  assert.deepEqual(wantFor({ moods: ["epic", "laugh"], match: "all" }), ["comedy", "adventure"], "each mood by its main genre");
+  assert.deepEqual(wantFor({ moods: ["epic"], themes: ["t:heist"] }), ["adventure", "fantasy", "t:heist"]);
+  assert.ok(neededBy(["action", "scary"]).has("horror"));
+  assert.equal(describeMoods({ moods: ["action", "scary"], match: "all", skip: ["animation"] }), "Big action and Scare me, not Animation");
+});
+
+test("old saved answers become moods", () => {
+  assert.deepEqual(fromOld({ mood: "laugh" }), { moods: ["laugh"], themes: [] });
+  assert.deepEqual(fromOld({ mood: "feels" }), { moods: ["cry"], themes: [] });
+  assert.deepEqual(fromOld({ want: ["action", "t:heist"] }), { moods: ["action"], themes: ["t:heist"] });
+  assert.deepEqual(fromOld({ mood: "any" }), { moods: [], themes: [] });
 });
 
 test("runtime range in words", () => {

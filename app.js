@@ -1,6 +1,6 @@
 // Web UI. Picking logic lives in engine.js; movie data comes from our own /api functions,
 // which talk to TMDB with the secret key so the browser never sees it.
-import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME, presetsFor, fromOldMood, describe, runtimeLabel, runtime, rank, reason } from "./engine.js";
+import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presetsFor, wantFor, neededBy, fromOld, describeMoods, runtimeLabel, runtime, rank, reason } from "./engine.js";
 
 {
   const KEY = "movienight.v2";
@@ -8,7 +8,7 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // saved: a small card (title, year, poster) for every movie on your lists, so lists show without a lookup.
-  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], langs: [], passed: [], saved: {}, mode: "solo", kind: "movie", kids: false, anywhere: false, want: [], match: "any", rmin: RUNTIME.min, rmax: RUNTIME.max, letterboxd: null, ratings: {} };
+  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], langs: [], passed: [], saved: {}, mode: "solo", kind: "movie", kids: false, anywhere: false, moods: [], themes: [], match: "any", rmin: RUNTIME.min, rmax: RUNTIME.max, letterboxd: null, ratings: {} };
   let prefs = { ...DEFAULT_PREFS };
   let view = {
     screen: "quiz", tab: "watch", ranked: [], idx: 0, chosen: null,
@@ -28,17 +28,17 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
     let p;
     try { p = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { p = { ...DEFAULT_PREFS }; }
     // Saved answers from before moods and skips became one step, and before the runtime range.
-    if (p.mood) {
-      const old = fromOldMood(p.mood);
-      p.want = old.want;
-      p.skip = [...new Set([...(p.skip || []), ...old.no])].filter((g) => !old.want.includes(g));
-      delete p.mood; delete p.sub;
+    if (p.mood || p.want) {
+      Object.assign(p, fromOld(p));
+      delete p.mood; delete p.sub; delete p.want;
     }
+    if (p.kind !== "tv") p.kind = "movie"; // movies and shows are never mixed
+    if (!Array.isArray(p.moods)) p.moods = [];
+    if (!Array.isArray(p.themes)) p.themes = [];
     if (p.time) {
       p.rmax = { short: 105, mid: 135 }[p.time] || RUNTIME.max;
       delete p.time;
     }
-    if (!Array.isArray(p.want)) p.want = [];
     if (!Array.isArray(p.skip)) p.skip = [];
     if (!Array.isArray(p.decades)) p.decades = [];
     if (!Array.isArray(p.passed)) p.passed = [];
@@ -46,7 +46,7 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
     if (!p.ratings || typeof p.ratings !== "object") p.ratings = {};
     return p;
   }
-  const card = (m) => ({ id: m.id, title: m.title, year: m.year, poster: m.poster, minutes: m.minutes || null });
+  const card = (m) => ({ id: m.id, kind: m.kind || (m.id < 0 ? "tv" : "movie"), title: m.title, year: m.year, poster: m.poster, minutes: m.minutes || null, seasons: m.seasons || null });
   function remember(m) { if (m) prefs.saved[m.id] = { ...prefs.saved[m.id], ...card(m) }; }
   function forget(id) { if (!prefs.seen.includes(id) && !prefs.watch.includes(id)) delete prefs.saved[id]; }
   const lookup = (id) => movies.get(id) || prefs.saved[id] || view.searchResults?.find((m) => m.id === id) || view.popular?.movies.find((m) => m.id === id);
@@ -59,7 +59,7 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
     return data;
   }
   const quizQuery = (p = prefs) => ({
-    services: p.services.join(","), kind: p.kind, want: p.want.join(","), match: p.match, skip: p.skip.join(","), rmin: p.rmin, rmax: p.rmax, kids: p.kids ? "1" : "0",
+    services: p.services.join(","), kind: p.kind, want: wantFor(p).join(","), match: p.match, skip: p.skip.join(","), rmin: p.rmin, rmax: p.rmax, kids: p.kids ? "1" : "0",
     anywhere: p.anywhere ? "1" : "0", decades: p.decades.join(","), langs: p.langs.join(","),
   });
   const qkey = (q) => new URLSearchParams(q).toString();
@@ -135,7 +135,7 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
   }
   function setCount(n) {
     const el = document.getElementById("count");
-    if (el) el.textContent = n === undefined ? "" : n ? `${n.toLocaleString()} ${prefs.kind === "movie" ? "movie" : "title"}${n === 1 ? "" : "s"} on the shelves so far.` : "Nothing on the shelves with these answers. Go back and loosen something.";
+    if (el) el.textContent = n === undefined ? "" : n ? `${n.toLocaleString()} ${prefs.kind === "tv" ? "show" : "movie"}${n === 1 ? "" : "s"} on the shelves so far.` : "Nothing on the shelves with these answers. Go back and loosen something.";
   }
   function setFindButton(b, n) {
     if (!b) return;
@@ -147,7 +147,7 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
   // ---------- small pieces ----------
   const PALETTE = [["#ff8a3d", "#b8255f"], ["#1f8a9c", "#101b3a"], ["#7d5cff", "#1e1a4d"], ["#e2462b", "#3b0e0e"], ["#3fc1ff", "#5a3fd1"], ["#6b4a3a", "#1e1414"]];
   function poster(m, extra = "") {
-    const [c1, c2] = PALETTE[(m.id || 0) % PALETTE.length];
+    const [c1, c2] = PALETTE[Math.abs(m.id || 0) % PALETTE.length];
     const img = m.poster ? `<img src="${esc(m.poster)}" alt="" loading="lazy" decoding="async" onerror="this.parentElement.classList.remove('has-img');this.remove()">` : "";
     return `<div class="poster${img ? " has-img" : ""}" style="--c1:${c1};--c2:${c2}">${img}${extra}<b>${esc(m.title)}</b><small>${length(m)}</small></div>`;
   }
@@ -156,7 +156,7 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
   const length = (m) => (m.kind === "tv" ? [m.year, "TV", seasons(m)] : [m.year, runtime(m.minutes)]).filter(Boolean).join(" · ");
   // A VHS tape spine for the shelf of other picks.
   function spine(m, jump) {
-    const [c1, c2] = PALETTE[(m.id || 0) % PALETTE.length];
+    const [c1, c2] = PALETTE[Math.abs(m.id || 0) % PALETTE.length];
     return `<button type="button" class="spine" data-jump="${jump}" aria-label="Show ${esc(m.title)}" style="--c1:${c1};--c2:${c2}">${m.poster ? `<img src="${esc(m.poster)}" alt="" loading="lazy" onerror="this.remove()">` : ""}<b>${esc(m.title)}</b><small>${esc(m.year || "")}</small></button>`;
   }
   const tags = (m) => (m.genres || []).slice(0, 3).map((g) => `<span class="tag">${esc(g)}</span>`).join("");
@@ -284,14 +284,16 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
   }
 
   // The quiz walks one aisle per screen. Step 0 is the store entrance.
-  const STEPS = 6;
-  const AISLES = ["Who's watching", "Movies or shows", "Mood", "Decades", "World cinema", "Runtime"];
+  // Movies and shows each get their own quiz; shows skip the runtime question.
+  const flow = () => (prefs.kind === "tv" ? ["who", "mood", "decades", "langs"] : ["who", "mood", "decades", "langs", "runtime"]);
+  const AISLES = { who: "Who's watching", mood: "Mood", decades: "Decades", langs: "World cinema", runtime: "Runtime" };
   function stepHeader(n, title, how) {
+    const STEPS = flow().length;
     return `<div class="steps">
         <button type="button" class="back" id="back">← Back</button>
         <span class="progress" aria-label="Question ${n} of ${STEPS}">${Array.from({ length: STEPS }, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")} ${n} of ${STEPS}</span>
       </div>
-      <p class="aisle-label">Aisle ${n} · ${AISLES[n - 1]}</p>
+      <p class="aisle-label">${prefs.kind === "tv" ? "TV shows" : "Movies"} · Aisle ${n} · ${AISLES[flow()[n - 1]]}</p>
       <h1 class="question">${title}</h1>
       <p class="how">${how}</p>
       <p class="lead count" id="count" aria-live="polite"></p>`;
@@ -326,10 +328,13 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
       </form>
       ${view.likeResults ? (view.likeResults.length ? `<div class="grid" id="like-pick">${view.likeResults.map((m) => `<button type="button" data-like="${m.id}" aria-label="More like ${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : `<p class="empty">No movies found for “${esc(view.likeQ)}”.</p>`) : ""}`;
     return `<div class="door">
-      <h1>Find a movie for tonight</h1>
-      <p class="lead intro">Answer 6 quick questions and get a movie you can watch tonight.</p>
-      <button type="button" class="btn go cta" id="start">Find me a movie →</button>
-      <button type="button" class="textlink" id="random">or just pick one for me</button>
+      <h1>What are we watching tonight?</h1>
+      <p class="lead intro">Answer a few quick questions and get something you can watch tonight.</p>
+      <div class="doors">
+        <button type="button" class="btn go cta" id="start" data-kind="movie">🎬 Find a movie →</button>
+        <button type="button" class="btn go cta tv" id="start-tv" data-kind="tv">📺 Find a TV show →</button>
+      </div>
+      <button type="button" class="textlink" id="random-movie">or just pick a movie for me</button>
       <div class="extras">
         <button type="button" class="extra" id="open-new">New releases</button>
         <button type="button" class="extra" id="open-like">Because you liked…</button>
@@ -339,56 +344,53 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
   }
   // Every question waits for Continue; tapping an answer only selects it.
   function quizScreen() {
-    const step = view.step || 0;
-    if (step === 1) return `${stepHeader(1, "Who's watching tonight?", "Pick one, then tap Continue.")}
+    const n = view.step || 0;
+    const id = flow()[n - 1];
+    const tv = prefs.kind === "tv";
+    const last = n === flow().length;
+    const next = (label) => (last ? `<div class="row"><button type="button" class="btn go big" id="find">Find my ${tv ? "show" : "movie"}</button></div>` : nextRow(label));
+    if (id === "who") return `${stepHeader(n, "Who's watching tonight?", "Pick one, then tap Continue.")}
       ${answers("mode", [["solo", "Just me", prefs.mode === "solo"], ["group", "Me and others (we'll vote)", prefs.mode === "group"]])}
       <div class="switches">
         <label class="toggle"><input type="checkbox" id="kids" ${prefs.kids ? "checked" : ""}> Kids are watching too</label>
-        <label class="toggle"><input type="checkbox" id="anywhere" ${prefs.anywhere ? "checked" : ""}> Also show ones I'd have to rent or buy</label>
+        <label class="toggle"><input type="checkbox" id="anywhere" ${prefs.anywhere ? "checked" : ""}> Also show ${tv ? "shows" : "movies"} I'd have to rent or buy</label>
       </div>
-      ${nextRow("Continue →")}`;
-    if (step === 2) return `${stepHeader(2, "Movie or TV show?", "Pick one, then tap Continue.")}
-      ${answers("kind", [["movie", "Movies", prefs.kind === "movie"], ["tv", "TV shows", prefs.kind === "tv"], ["both", "Both", prefs.kind === "both"]])}
-      ${nextRow("Continue →")}`;
-    if (step === 3) return `${stepHeader(3, "What are you in the mood for?", "Tap a genre once to include it, twice to leave it out, three times to clear it. Or start from a quick mood.")}
+      ${next("Continue →")}`;
+    if (id === "mood") return `${stepHeader(n, "What are you in the mood for?", "Pick as many moods as you like, or none for anything. Then tap Continue.")}
       ${pickerHtml()}
-      ${nextRow(prefs.want.length || prefs.skip.length ? "Continue →" : "Anything goes →")}`;
-    if (step === 4) return `${stepHeader(4, "Any decade in mind?", "Pick as many as you like, or none for any decade. Then tap Continue.")}
+      ${next(prefs.moods.length || prefs.themes.length || prefs.skip.length ? "Continue →" : "Anything goes →")}`;
+    if (id === "decades") return `${stepHeader(n, "Any decade in mind?", "Pick as many as you like, or none for any decade. Then tap Continue.")}
       ${answers("decades", DECADES.map((d) => [d.id, d.name, prefs.decades.includes(d.id)]), true)}
-      ${nextRow(prefs.decades.length ? "Continue →" : "Any decade is fine →")}`;
-    if (step === 5) {
+      ${next(prefs.decades.length ? "Continue →" : "Any decade is fine →")}`;
+    if (id === "langs") {
       const allForeign = FOREIGN.every((l) => prefs.langs.includes(l)) && !prefs.langs.includes("en");
-      return `${stepHeader(5, "Up for something foreign?", "Pick one or more languages, or none for any language. Then tap Continue.")}
+      return `${stepHeader(n, "Up for something foreign?", "Pick one or more languages, or none for any language. Then tap Continue.")}
       ${answers("langs", [["foreign", "Any foreign language", allForeign], ...LANGUAGES.map((l) => [l.id, l.name, prefs.langs.includes(l.id)])], true)}
-      ${nextRow(prefs.langs.length ? "Continue →" : "Any language is fine →")}`;
+      ${next(prefs.langs.length ? "Continue →" : "Any language is fine →")}`;
     }
-    if (step === 6) return `${stepHeader(6, "How long a movie?", prefs.kind === "tv" ? "Shows aren't affected by this. Tap Find when you're ready." : "Drag to set the shortest and longest you'd watch.")}
+    if (id === "runtime") return `${stepHeader(n, "How long a movie?", "Drag to set the shortest and longest you'd watch.")}
       ${runtimeHtml()}
-      <div class="row">
-        <button type="button" class="btn go big" id="find">Find my ${prefs.kind === "tv" ? "show" : prefs.kind === "both" ? "pick" : "movie"}</button>
-      </div>`;
+      ${next()}`;
     return entranceScreen();
   }
-  // Include / leave out, with AND or OR for what you include.
-  const pickState = (id) => (prefs.want.includes(id) ? "want" : prefs.skip.includes(id) ? "no" : "");
-  const pickChip = (p) => {
-    const st = pickState(p.id);
-    const label = st === "want" ? `Include ${p.name}` : st === "no" ? `Leave out ${p.name}` : p.name;
-    return `<button type="button" class="pick ${st}" data-pick-id="${esc(p.id)}" aria-label="${esc(label)}"><i aria-hidden="true">${st === "want" ? "✓" : st === "no" ? "✕" : ""}</i>${esc(p.name)}</button>`;
-  };
+  // Moods add (pick any number, mixed with "any" or "all"); genres below only take things out.
   function pickerHtml() {
-    const summary = describe({ want: prefs.want, no: prefs.skip, match: prefs.match });
-    const themesOn = THEMES.some((t) => pickState(t.id));
-    return `<p class="aisle-sign">Quick moods</p>
-      <div class="chips presets" id="presets">${presetsFor().map((p) => chip(p.id, p.name, false)).join("")}</div>
-      <p class="aisle-sign">Genres</p>
-      <div class="picks" id="picks">${GENRES.map(pickChip).join("")}</div>
-      <details class="themes"${themesOn ? " open" : ""}><summary>More specific: heists, ghosts, time travel… <small>optional</small></summary>
-        <div class="picks" id="themes">${THEMES.map(pickChip).join("")}</div>
+    const needed = neededBy(prefs.moods);
+    const summary = describeMoods(prefs);
+    const tv = prefs.kind === "tv";
+    return `${answers("moods", presetsFor().map((p) => [p.id, p.name, prefs.moods.includes(p.id)]), true)}
+      ${prefs.moods.length > 1 ? `<div class="match"><span>Mix them:</span><div class="chips" id="match">${chip("any", "any of these", prefs.match === "any")}${chip("all", "all at once", prefs.match === "all")}</div></div>
+        <p class="hint">${prefs.match === "all" ? `Only ${tv ? "shows" : "movies"} that are all of these together, like an action horror.` : `${tv ? "Shows" : "Movies"} that fit any one of these.`}</p>` : ""}
+      <details class="themes"${prefs.themes.length ? " open" : ""}><summary>More specific: heists, ghosts, time travel… <small>optional</small></summary>
+        <div class="chips" id="themes">${THEMES.map((t) => chip(t.id, t.name, prefs.themes.includes(t.id))).join("")}</div>
       </details>
-      ${prefs.want.length > 1 ? `<div class="match"><span>Show ${prefs.kind === "movie" ? "movies" : "titles"} that are</span><div class="chips" id="match">${chip("any", "any of these", prefs.match === "any")}${chip("all", "all of these", prefs.match === "all")}</div></div>` : ""}
-      <p class="summary" aria-live="polite">${summary ? `Looking for: <b>${esc(summary)}</b>` : "Nothing picked: anything goes."}${prefs.want.length || prefs.skip.length ? ` <button type="button" class="textlink" id="picks-clear">Clear</button>` : ""}</p>
-      ${prefs.kids ? `<p class="hint">With kids watching, every pick is family-friendly${prefs.want.includes("horror") ? ". Horror becomes spooky but kid-safe: ghosts, monsters and Halloween fun, nothing truly scary" : ""}.</p>` : ""}`;
+      <p class="aisle-sign">Anything you don't want? <small>tap to take it out</small></p>
+      <div class="picks" id="skips">${GENRES.map((g) => {
+        const out = prefs.skip.includes(g.id), locked = needed.has(g.id);
+        return `<button type="button" class="pick ${out ? "no" : ""}" data-skip="${g.id}" ${locked ? "disabled" : ""} aria-pressed="${out}" aria-label="${out ? `Bring back ${esc(g.name)}` : `Take out ${esc(g.name)}`}"><i aria-hidden="true">${out ? "✕" : ""}</i>${esc(g.name)}</button>`;
+      }).join("")}</div>
+      <p class="summary" aria-live="polite">${summary ? `Looking for: <b>${esc(summary)}</b>` : "Nothing picked: anything goes."}${summary ? ` <button type="button" class="textlink" id="picks-clear">Clear</button>` : ""}</p>
+      ${prefs.kids ? `<p class="hint">With kids watching, every pick is family-friendly${prefs.moods.includes("scary") ? ". Scare me becomes spooky but kid-safe: ghosts, monsters and Halloween fun, nothing truly scary" : ""}.</p>` : ""}`;
   }
   function runtimeHtml() {
     const opts = `min="${RUNTIME.min}" max="${RUNTIME.max}" step="${RUNTIME.step}"`;
@@ -400,7 +402,7 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
     </div>`;
   }
   function step(n) {
-    view.step = Math.max(0, Math.min(STEPS, n));
+    view.step = Math.max(0, Math.min(flow().length, n));
     render();
     window.scrollTo({ top: 0 });
   }
@@ -408,7 +410,7 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
   function resultsScreen() {
     const list = view.ranked.map((id) => movies.get(id)).filter(Boolean);
     if (view.idx >= list.length) {
-      if (view.more || hasMore()) return loadingScreen("Finding more movies…");
+      if (view.more || hasMore()) return loadingScreen(`Finding more ${prefs.kind === "tv" ? "shows" : "movies"}…`);
       return `<h1>That's everything</h1>
         <p class="lead">You've gone through every match for this quiz. Try another mood or let me pick from everything.</p>
         <div class="row"><button type="button" class="btn go big" id="again">Change answers</button><button type="button" class="btn red big" id="random">Just pick for me</button></div>`;
@@ -580,17 +582,22 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
 
   function listsScreen() {
     const tab = view.tab;
-    const ids = (tab === "watch" ? prefs.watch : prefs.seen).slice().reverse();
-    const items = ids.slice(0, 100).map((id) => prefs.saved[id] || { id, title: "Movie" });
+    // Movies and shows are kept apart here too (shows have negative ids).
+    const shelf = view.shelf === "tv" ? "tv" : "movie";
+    const all = (tab === "watch" ? prefs.watch : prefs.seen).slice().reverse();
+    const ids = all.filter((id) => (shelf === "tv" ? id < 0 : id > 0));
+    const items = ids.slice(0, 100).map((id) => prefs.saved[id] || { id, title: shelf === "tv" ? "Show" : "Movie" });
     const more = ids.length - items.length;
+    const shows = all.filter((id) => id < 0).length;
     const popularKey = prefs.services.join(",");
     if (!view.popular || view.popular.key !== popularKey) loadPopular(popularKey);
     return `
       <h1>Your lists</h1>
       ${letterboxdPanel()}
       <div class="chips" id="tabs">${chip("watch", `Watchlist (${prefs.watch.length})`, tab === "watch")}${chip("seen", `Seen it (${prefs.seen.length})`, tab === "seen")}</div>
+      ${shows || shelf === "tv" ? `<div class="chips" id="shelf">${chip("movie", `Movies (${all.length - shows})`, shelf === "movie")}${chip("tv", `TV shows (${shows})`, shelf === "tv")}</div>` : ""}
       <h2>${tab === "watch" ? "Saved for another night. These get a boost in your picks." : "Already watched. These never come up as picks."}</h2>
-      ${items.length ? `<ul class="list" id="list">${items.map((m) => `<li>${m.poster ? `<img class="thumb" src="${esc(m.poster)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}<span>${esc(m.title)}<small>${[m.year, runtime(m.minutes)].filter(Boolean).join(" · ")}</small></span>${tab === "watch" ? `<button type="button" data-pick="${m.id}">Watch</button>` : ""}<button type="button" data-remove="${m.id}">Remove</button></li>`).join("")}</ul>${more ? `<p class="hint">And ${more.toLocaleString()} more.</p>` : ""}`
+      ${items.length ? `<ul class="list" id="list">${items.map((m) => `<li>${m.poster ? `<img class="thumb" src="${esc(m.poster)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}<span>${esc(m.title)}<small>${length(m)}</small></span>${tab === "watch" ? `<button type="button" data-pick="${m.id}">Watch</button>` : ""}<button type="button" data-remove="${m.id}">Remove</button></li>`).join("")}</ul>${more ? `<p class="hint">And ${more.toLocaleString()} more.</p>` : ""}`
         : `<p class="empty">${tab === "watch" ? "Nothing saved yet. Tap Save for later on a pick to keep it here." : "Nothing here yet. Movies you pick or mark as seen land here."}</p>`}
       <h2>Mark movies you've already seen</h2>
       <p class="lead">Search for a title, or tap posters below, so they stop coming up.</p>
@@ -665,8 +672,8 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
     view.idx = 0;
     view.more = false;
   }
-  function find() { shuffleFrom(quizQuery(), "Finding your movie…"); }
-  function random() { shuffleFrom(quizQuery({ ...prefs, want: [] }), "Picking something for you…"); }
+  function find() { shuffleFrom(quizQuery(), `Finding your ${prefs.kind === "tv" ? "show" : "movie"}…`); }
+  function random(kind = prefs.kind) { shuffleFrom(quizQuery({ ...prefs, kind, moods: [], themes: [] }), "Picking something for you…"); }
   function shuffleFrom(query, msg) {
     busy(msg, async () => {
       startQueue(query);
@@ -730,29 +737,20 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
     if (b.id === "svc-done") return go("quiz");
     if (b.id === "retry") { view.error = null; counts.clear(); return go(view.screen === "results" ? "quiz" : view.screen); }
     if (group === "mode") { prefs.mode = id; save(); return render(); }
-    if (group === "kind") { prefs.kind = id; save(); return render(); }
-    if (b.dataset.pickId) {
-      // Cycles: nothing -> include -> leave out -> nothing.
-      const pid = b.dataset.pickId, st = pickState(pid);
-      prefs.want = prefs.want.filter((x) => x !== pid);
-      prefs.skip = prefs.skip.filter((x) => x !== pid);
-      if (st === "") prefs.want.push(pid);
-      else if (st === "want") prefs.skip.push(pid);
+    if (group === "moods") {
+      prefs.moods = toggleIn(prefs.moods, id);
+      // A mood you add is never also left out.
+      const needed = neededBy(prefs.moods);
+      prefs.skip = prefs.skip.filter((g) => !needed.has(g));
+      if (prefs.moods.length < 2) prefs.match = "any";
       save();
       return keepScroll(render);
     }
-    if (group === "presets") {
-      const p = PRESETS.find((x) => x.id === id);
-      prefs.want = [...p.want];
-      prefs.skip = [...(p.no || [])];
-      prefs.match = "any";
-      save();
-      keepScroll(render);
-      return toast(`${p.name}: change any genre below to fine-tune it`);
-    }
+    if (group === "themes") { prefs.themes = toggleIn(prefs.themes, id); save(); return keepScroll(render); }
+    if (b.dataset.skip) { prefs.skip = toggleIn(prefs.skip, b.dataset.skip); save(); return keepScroll(render); }
     if (group === "match") { prefs.match = id; save(); return keepScroll(render); }
-    if (b.id === "picks-clear") { prefs.want = []; prefs.skip = []; save(); return keepScroll(render); }
-    if (b.id === "start") return step(1);
+    if (b.id === "picks-clear") { prefs.moods = []; prefs.themes = []; prefs.skip = []; prefs.match = "any"; save(); return keepScroll(render); }
+    if (b.dataset.kind) { prefs.kind = b.dataset.kind; save(); return step(1); }
     if (b.id === "lb-sync") return syncLetterboxd(prefs.letterboxd.user);
     if (b.id === "lb-off") { prefs.letterboxd = null; save(); render(); return toast("Disconnected. Your seen-it list stays as it is."); }
     if (b.id === "open-new" || b.id === "open-like") { view.extra = b.id === "open-new" ? "new" : "like"; render(); return window.scrollTo({ top: 0 }); }
@@ -762,11 +760,12 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
       if (!prefs.langs.length || prefs.langs.includes("en")) prefs.langs = [...FOREIGN];
       save();
       step(1);
-      return toast("World cinema: every foreign language is picked. Change it on question 5.");
+      return toast("World cinema: every foreign language is picked. You can change it on the language question.");
     }
     if (b.id === "back") return step(view.step - 1);
     if (b.id === "step-next" || b.id === "step-skip") return step(view.step + 1);
     if (group === "tabs") { view.tab = id; return render(); }
+    if (group === "shelf") { view.shelf = id; return render(); }
     if (group === "decades") { prefs.decades = toggleIn(prefs.decades, id); save(); return render(); }
     if (group === "langs") {
       if (id === "foreign") prefs.langs = FOREIGN.every((l) => prefs.langs.includes(l)) && !prefs.langs.includes("en") ? [] : [...FOREIGN];
@@ -789,6 +788,7 @@ import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME
     }
     if (b.id === "find") return find();
     if (b.id === "random") return random();
+    if (b.id === "random-movie") { prefs.kind = "movie"; save(); return random("movie"); }
     if (b.id === "again") { view.step = 1; return go("quiz"); }
     if (b.id === "next") { passOn(view.ranked[view.idx]); view.idx++; render(); return topUp(); }
     if (b.id === "next3") { view.ranked.slice(view.idx, view.idx + 3).forEach(passOn); view.idx += 3; render(); window.scrollTo({ top: 0 }); return topUp(); }
