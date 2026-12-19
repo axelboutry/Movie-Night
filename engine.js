@@ -51,7 +51,7 @@ export const THEMES = [
   { id: "t:zombies", name: "Zombies", keywords: ["zombie"] },
   { id: "t:vampires", name: "Vampires", keywords: ["vampire"] },
   { id: "t:possession", name: "Possession", keywords: ["demonic possession", "exorcism"] },
-  { id: "t:creatures", name: "Monsters", keywords: ["creature", "giant monster", "monster"] },
+  { id: "t:creatures", name: "Monsters and aliens", keywords: ["alien", "creature", "giant monster", "monster", "alien life-form"] },
   { id: "t:body", name: "Body horror", keywords: ["body horror"] },
   { id: "t:found", name: "Found footage", keywords: ["found footage"] },
   { id: "t:anime", name: "Anime", keywords: ["anime"] },
@@ -60,28 +60,68 @@ export const THEMES = [
   { id: "t:christmas", name: "Christmas", keywords: ["christmas", "christmas eve", "santa claus"] },
 ];
 
-// Quick moods: one tap fills in the picks, which you can then change.
+// Moods only ever add: each one brings in its genres (or themes). Genres you don't want are
+// left out separately, so picking a mood never removes anything.
 export const PRESETS = [
-  { id: "laugh", name: "Laugh out loud", want: ["comedy"], no: ["horror", "war"] },
-  { id: "feelgood", name: "Feel-good", want: ["comedy", "family", "romance", "musical"], no: ["horror", "thriller", "crime", "war"] },
+  { id: "laugh", name: "Laugh out loud", want: ["comedy"] },
+  { id: "feelgood", name: "Feel-good", want: ["comedy", "family", "romance", "musical"] },
+  { id: "action", name: "Big action", want: ["action"] },
   { id: "scary", name: "Scare me", want: ["horror"] },
-  { id: "thrill", name: "Edge of my seat", want: ["thriller"], no: ["horror", "family", "animation", "comedy"] },
-  { id: "mind", name: "Mind-bending", want: ["t:twist", "t:time", "t:worlds"], no: ["family", "animation"] },
-  { id: "cry", name: "A good cry", want: ["drama"], no: ["comedy", "horror", "action"] },
-  { id: "romance", name: "Romantic", want: ["romance"], no: ["horror", "thriller"] },
-  { id: "action", name: "Big action", want: ["action"], no: ["horror"] },
-  { id: "epic", name: "Epic adventure", want: ["adventure", "fantasy"], no: ["horror", "comedy"] },
-  { id: "true", name: "True story", want: ["t:true"], no: ["horror", "animation", "documentary"] },
-  { id: "whodunit", name: "Whodunit", want: ["mystery"], no: ["horror"] },
-  { id: "christmas", name: "Christmas", want: ["t:christmas"], no: ["horror"], months: [10, 11] },
+  { id: "thrill", name: "Edge of my seat", want: ["thriller"] },
+  { id: "mind", name: "Mind-bending", want: ["t:twist", "t:time", "t:worlds"] },
+  { id: "cry", name: "A good cry", want: ["drama"] },
+  { id: "romance", name: "Romantic", want: ["romance"] },
+  { id: "epic", name: "Epic adventure", want: ["adventure", "fantasy"] },
+  { id: "scifi", name: "Sci-fi", want: ["scifi"] },
+  { id: "crime", name: "Crime", want: ["crime"] },
+  { id: "whodunit", name: "Whodunit", want: ["mystery"] },
+  { id: "heroes", name: "Superheroes", want: ["superhero"] },
+  { id: "true", name: "True story", want: ["t:true"] },
+  { id: "animated", name: "Animated", want: ["animation"] },
+  { id: "family", name: "Family", want: ["family"] },
+  { id: "musical", name: "Musicals", want: ["musical"] },
+  { id: "war", name: "War", want: ["war"] },
+  { id: "western", name: "Western", want: ["western"] },
+  { id: "history", name: "History", want: ["history"] },
+  { id: "docs", name: "Documentary", want: ["documentary"] },
+  { id: "christmas", name: "Christmas", want: ["t:christmas"], months: [10, 11] },
 ];
 export const presetsFor = (month = new Date().getMonth()) => PRESETS.filter((p) => !p.months || p.months.includes(month));
 
-// Older saved moods, turned into picks.
-export const OLD_MOODS = { feels: "cry", cozy: "feelgood", holiday: "christmas", mystery: "whodunit", animated: null, classic: null, any: null };
-export function fromOldMood(id) {
-  const p = PRESETS.find((x) => x.id === (id in OLD_MOODS ? OLD_MOODS[id] : id));
-  return p ? { want: [...p.want], no: [...(p.no || [])] } : { want: [], no: [] };
+// What the chosen moods and themes ask TMDB for. "any": a movie can match any of them.
+// "all": it has to match every mood (each by its main genre), e.g. Big action + Scare me.
+export function wantFor({ moods = [], themes = [], match = "any" } = {}) {
+  const picked = PRESETS.filter((p) => moods.includes(p.id));
+  const fromMoods = match === "all" ? picked.map((p) => p.want[0]) : picked.flatMap((p) => p.want);
+  return [...new Set([...fromMoods, ...themes])];
+}
+// Genres a chosen mood needs, so they can't also be left out.
+export const neededBy = (moods = []) => new Set(PRESETS.filter((p) => moods.includes(p.id)).flatMap((p) => p.want));
+
+// Older saved answers (moods before they could be mixed, and include picks), turned into moods.
+export const OLD_MOODS = { feels: "cry", cozy: "feelgood", holiday: "christmas", mystery: "whodunit", any: null, classic: null };
+export function fromOld({ mood, want } = {}) {
+  const moods = [], themes = [];
+  if (mood) {
+    const id = mood in OLD_MOODS ? OLD_MOODS[mood] : mood;
+    if (PRESETS.some((p) => p.id === id)) moods.push(id);
+  }
+  for (const w of want || []) {
+    if (w.startsWith("t:")) themes.push(w);
+    else {
+      const p = PRESETS.find((x) => x.want.length === 1 && x.want[0] === w);
+      if (p && !moods.includes(p.id)) moods.push(p.id);
+    }
+  }
+  return { moods, themes };
+}
+
+// The chosen moods in plain words: "Big action and Scare me, not Animation".
+export function describeMoods({ moods = [], themes = [], skip = [], match = "any" } = {}) {
+  const join = (names, word) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names.at(-1)}`);
+  const yes = join([...PRESETS.filter((p) => moods.includes(p.id)).map((p) => p.name), ...themes.map(pickName)], match === "all" ? "and" : "or");
+  const not = skip.length ? `not ${join(skip.map(pickName), "or")}` : "";
+  return [yes, not].filter(Boolean).join(", ");
 }
 
 export const DECADES = [
@@ -207,7 +247,7 @@ export function reason(m, prefs) {
   const bits = [];
   if (prefs.liked) bits.push(`because you liked ${prefs.liked}`);
   else {
-    const what = describe({ want: prefs.want, no: prefs.skip, match: prefs.match });
+    const what = describeMoods(prefs);
     if (what) bits.push(what.toLowerCase());
   }
   if ((prefs.watch || []).includes(m.id)) bits.push("on your watchlist");
