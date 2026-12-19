@@ -33,16 +33,19 @@ globalThis.fetch = async (url) => {
       Q42: { claims: { P1874: value("80234304") } },
     } });
   }
-  if (/\/movie\/7\/(recommendations|similar)$/.test(u.pathname)) return json({ results: u.searchParams.get("page") === "2" ? [] : [{ id: 1, vote_count: 500 }, { id: 2, vote_count: 500 }] });
-  if (u.pathname.endsWith("/movie/2")) return json({ id: 2, title: "B", original_language: "fr", release_date: "1985-01-01", runtime: 95, genres: [{ id: 27, name: "Horror" }],
+  if (/\/movie\/7\/(recommendations|similar)$/.test(u.pathname)) return json({ results: u.searchParams.get("page") === "2" ? [] : [{ id: 1, vote_count: 500 }, { id: 2, vote_count: 500 }, { id: 3, vote_count: 500 }] });
+  if (u.pathname.endsWith("/movie/2")) return json({ id: 2, title: "B", vote_average: 7, original_language: "fr", release_date: "1985-01-01", runtime: 95, genres: [{ id: 27, name: "Horror" }],
     "watch/providers": { results: { US: { rent: [{ provider_name: "Apple TV", logo_path: "/a.png" }] } } } });
+  // A flop: on Netflix and short, but rated 4.8.
+  if (u.pathname.endsWith("/movie/3")) return json({ id: 3, title: "Flop", vote_average: 4.8, release_date: "2015-01-01", runtime: 90, genres: [{ id: 80, name: "Crime" }],
+    "watch/providers": { results: { US: { flatrate: [{ provider_name: "Netflix", logo_path: "/n.png" }] } } } });
   if (u.pathname.endsWith("/discover/movie")) {
     const gte = u.searchParams.get("primary_release_date.gte") || "";
     if (gte) return json({ page: 1, total_pages: gte.startsWith("1980") ? 2 : 1, total_results: gte.startsWith("1980") ? 30 : 10, results: [{ id: Number(gte.slice(0, 4)), title: gte }] });
   }
   if (u.pathname.endsWith("/discover/movie")) return json({ page: 1, total_pages: 900, total_results: 18000, results: [{ id: 1, title: "A", release_date: "2020-01-01", poster_path: "/a.jpg" }] });
   if (u.pathname.endsWith("/movie/1")) return json({
-    id: 1, title: "A", release_date: "2020-05-01", external_ids: { wikidata_id: "Q42" }, runtime: 101, poster_path: "/a.jpg", genres: [{ id: 35, name: "Comedy" }],
+    id: 1, title: "A", vote_average: 7.2, release_date: "2020-05-01", external_ids: { wikidata_id: "Q42" }, runtime: 101, poster_path: "/a.jpg", genres: [{ id: 35, name: "Comedy" }],
     "watch/providers": { results: { US: { link: "https://www.themoviedb.org/movie/1/watch", flatrate: [
       { provider_name: "Netflix", logo_path: "/n.png" }, { provider_name: "HBO Max Amazon Channel", logo_path: "/c.png" }],
       rent: [{ provider_name: "Google Play Movies", logo_path: "/g.png" }, { provider_name: "Some Shop", logo_path: "/s.png" }] } } },
@@ -227,9 +230,9 @@ test("rank drops seen movies and boosts the watchlist", () => {
 test("languages filter by original language and take turns", async () => {
   const fr = await discoverParams({ services: "netflix", langs: "fr" });
   assert.equal(fr.with_original_language, "fr");
-  assert.equal(fr["vote_count.gte"], 50, "foreign films need fewer votes");
+  assert.equal(fr["vote_count.gte"], 100, "foreign films need fewer votes");
   const en = await discoverParams({ services: "netflix", langs: "en" });
-  assert.equal(en["vote_count.gte"], 150);
+  assert.equal(en["vote_count.gte"], 300);
   const any = await discoverParams({ services: "netflix" });
   assert.equal(any.with_original_language, undefined);
   const junk = await discoverParams({ services: "netflix", langs: "xx", lang: "zz" });
@@ -243,4 +246,20 @@ test("languages filter by original language and take turns", async () => {
 test("because you liked keeps the chosen languages", async () => {
   const fr = await likeThis({ id: "7", services: "netflix", time: "any", anywhere: "1", langs: "fr" });
   assert.deepEqual(fr.movies.map((m) => m.id), [2]);
+});
+
+test("badly rated movies are left out", async () => {
+  const p = await discoverParams({ services: "netflix", mood: "heist" });
+  assert.equal(p["vote_average.gte"], 6.5);
+  const kids = await discoverParams({ services: "netflix", kids: "1" });
+  assert.equal(kids["vote_average.gte"], 6);
+  const classic = await discoverParams({ services: "netflix", mood: "classic" });
+  assert.equal(classic["vote_average.gte"], 7.5, "a mood's own higher bar wins");
+  const liked = await likeThis({ id: "7", services: "netflix", time: "any" });
+  assert.ok(!liked.movies.some((m) => m.id === 3), "the 4.8 flop is dropped");
+});
+
+test("better-rated movies rise in the queue", () => {
+  const order = rank([{ id: 1, rating: 6.6 }, { id: 2, rating: 8.4 }], {}, () => 0);
+  assert.deepEqual(order.map((m) => m.id), [2, 1]);
 });

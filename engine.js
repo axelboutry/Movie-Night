@@ -233,7 +233,7 @@ export function rank(movies, prefs, rand = Math.random) {
   const watch = new Set(prefs.watch || []);
   return movies
     .filter((m) => !seen.has(m.id))
-    .map((m, i) => ({ m, score: i - rand() * 8 - (watch.has(m.id) ? 6 : 0) - (prefs.anywhere && (m.services || []).some((s) => (prefs.services || []).includes(s)) ? 3 : 0) }))
+    .map((m, i) => ({ m, score: i - rand() * 8 - ((m.rating || 6.5) - 6.5) * 4 - (watch.has(m.id) ? 6 : 0) - (prefs.anywhere && (m.services || []).some((s) => (prefs.services || []).includes(s)) ? 3 : 0) }))
     .sort((a, b) => a.score - b.score)
     .map((x) => x.m);
 }
