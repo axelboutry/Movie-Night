@@ -31,14 +31,22 @@ globalThis.fetch = async (url) => {
       P1874: { claims: { P1630: value("https://www.netflix.com/title/$1") } },
       P9586: { claims: { P1630: value("https://tv.apple.com/movie/$1") } },
       Q42: { claims: { P1874: value("80234304") } },
+      // Red One-style flop: decent TMDB score, 31% on Rotten Tomatoes (an older 40% too).
+      Q99: { claims: { P444: [
+        { rank: "normal", mainsnak: { datavalue: { value: "40%" } }, qualifiers: { P447: [{ datavalue: { value: { id: "Q105584" } } }] } },
+        { rank: "normal", mainsnak: { datavalue: { value: "31%" } }, qualifiers: { P447: [{ datavalue: { value: { id: "Q105584" } } }] } },
+        { rank: "normal", mainsnak: { datavalue: { value: "38/100" } }, qualifiers: { P447: [{ datavalue: { value: { id: "Q150248" } } }] } },
+      ] } },
     } });
   }
-  if (/\/movie\/7\/(recommendations|similar)$/.test(u.pathname)) return json({ results: u.searchParams.get("page") === "2" ? [] : [{ id: 1, vote_count: 500 }, { id: 2, vote_count: 500 }, { id: 3, vote_count: 500 }] });
+  if (/\/movie\/7\/(recommendations|similar)$/.test(u.pathname)) return json({ results: u.searchParams.get("page") === "2" ? [] : [{ id: 1, vote_count: 500 }, { id: 2, vote_count: 500 }, { id: 3, vote_count: 500 }, { id: 4, vote_count: 500 }] });
   if (u.pathname.endsWith("/movie/2")) return json({ id: 2, title: "B", vote_average: 7, original_language: "fr", release_date: "1985-01-01", runtime: 95, genres: [{ id: 27, name: "Horror" }],
     "watch/providers": { results: { US: { rent: [{ provider_name: "Apple TV", logo_path: "/a.png" }] } } } });
   // A flop: on Netflix and short, but rated 4.8.
   if (u.pathname.endsWith("/movie/3")) return json({ id: 3, title: "Flop", vote_average: 4.8, release_date: "2015-01-01", runtime: 90, genres: [{ id: 80, name: "Crime" }],
     "watch/providers": { results: { US: { flatrate: [{ provider_name: "Netflix", logo_path: "/n.png" }] } } } });
+  if (u.pathname.endsWith("/movie/4")) return json({ id: 4, title: "Hyped", vote_average: 6.9, release_date: "2024-11-01", runtime: 120, genres: [{ id: 35, name: "Comedy" }],
+    external_ids: { wikidata_id: "Q99" }, "watch/providers": { results: { US: { flatrate: [{ provider_name: "Netflix", logo_path: "/n.png" }] } } } });
   if (u.pathname.endsWith("/discover/movie")) {
     const gte = u.searchParams.get("primary_release_date.gte") || "";
     if (gte) return json({ page: 1, total_pages: gte.startsWith("1980") ? 2 : 1, total_results: gte.startsWith("1980") ? 30 : 10, results: [{ id: Number(gte.slice(0, 4)), title: gte }] });
@@ -230,9 +238,9 @@ test("rank drops seen movies and boosts the watchlist", () => {
 test("languages filter by original language and take turns", async () => {
   const fr = await discoverParams({ services: "netflix", langs: "fr" });
   assert.equal(fr.with_original_language, "fr");
-  assert.equal(fr["vote_count.gte"], 100, "foreign films need fewer votes");
+  assert.equal(fr["vote_count.gte"], 150, "foreign films need fewer votes");
   const en = await discoverParams({ services: "netflix", langs: "en" });
-  assert.equal(en["vote_count.gte"], 300);
+  assert.equal(en["vote_count.gte"], 500);
   const any = await discoverParams({ services: "netflix" });
   assert.equal(any.with_original_language, undefined);
   const junk = await discoverParams({ services: "netflix", langs: "xx", lang: "zz" });
@@ -262,4 +270,26 @@ test("badly rated movies are left out", async () => {
 test("better-rated movies rise in the queue", () => {
   const order = rank([{ id: 1, rating: 6.6 }, { id: 2, rating: 8.4 }], {}, () => 0);
   assert.deepEqual(order.map((m) => m.id), [2, 1]);
+});
+
+test("movies critics panned are left out, and new releases wait 3 months", async () => {
+  const hyped = await details(4);
+  assert.deepEqual(hyped.critics, { rt: 31, mc: 38 });
+  const liked = await likeThis({ id: "7", services: "netflix", time: "any" });
+  assert.ok(!liked.movies.some((m) => m.id === 4), "31% on Rotten Tomatoes is dropped");
+  const fine = await details(1);
+  assert.deepEqual(fine.critics, { rt: null, mc: null }, "no score is fine");
+  const p = await discoverParams({ services: "netflix", mood: "laugh" });
+  assert.equal(p.sort_by, "vote_count.desc");
+  const cutoff = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
+  assert.equal(p["primary_release_date.lte"], cutoff);
+  const eighties = await discoverParams({ services: "netflix", decades: "1980" });
+  assert.equal(eighties["primary_release_date.lte"], "1989-12-31");
+  const classic = await discoverParams({ services: "netflix", mood: "classic" });
+  assert.equal(classic["primary_release_date.lte"], "1999-12-31");
+});
+
+test("movies you passed on go to the back", () => {
+  const order = rank([{ id: 1, rating: 7 }, { id: 2, rating: 7 }, { id: 3, rating: 7 }], { passed: [1] }, () => 0);
+  assert.deepEqual(order.map((m) => m.id), [2, 3, 1]);
 });
