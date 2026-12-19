@@ -373,24 +373,34 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       ${next()}`;
     return entranceScreen();
   }
-  // Moods add (pick any number, mixed with "any" or "all"); genres below only take things out.
+  // Moods only add (pick any number, mixed with "any" or "all"); "Leave something out" only takes
+  // things out. Only the 8 main moods show up front; the rest fold away so the screen stays calm.
+  const SAME_AS_MOOD = ["t:whodunit", "t:christmas", "t:true"]; // themes a mood already covers
   function pickerHtml() {
     const needed = neededBy(prefs.moods);
     const summary = describeMoods(prefs);
-    const tv = prefs.kind === "tv";
-    return `${answers("moods", presetsFor().map((p) => [p.id, p.name, prefs.moods.includes(p.id)]), true)}
-      ${prefs.moods.length > 1 ? `<div class="match"><span>Mix them:</span><div class="chips" id="match">${chip("any", "any of these", prefs.match === "any")}${chip("all", "all at once", prefs.match === "all")}</div></div>
-        <p class="hint">${prefs.match === "all" ? `Only ${tv ? "shows" : "movies"} that are all of these together, like an action horror.` : `${tv ? "Shows" : "Movies"} that fit any one of these.`}</p>` : ""}
-      <details class="themes"${prefs.themes.length ? " open" : ""}><summary>More specific: heists, ghosts, time travel… <small>optional</small></summary>
-        <div class="chips" id="themes">${THEMES.map((t) => chip(t.id, t.name, prefs.themes.includes(t.id))).join("")}</div>
+    const moods = presetsFor();
+    const core = moods.filter((m) => m.core), more = moods.filter((m) => !m.core);
+    const moreOn = more.filter((m) => prefs.moods.includes(m.id)).length;
+    const themes = THEMES.filter((t) => !SAME_AS_MOOD.includes(t.id));
+    const tile = (m) => [m.id, m.name, prefs.moods.includes(m.id)];
+    return `${answers("moods", core.map(tile), true)}
+      <details class="fold"${moreOn ? " open" : ""}><summary>More moods <small${moreOn ? "" : ' class="ex"'}>${moreOn ? `${moreOn} picked` : "sci-fi, crime, westerns…"}</small></summary>
+        ${answers("moods-more", more.map(tile), true)}
       </details>
-      <p class="aisle-sign">Anything you don't want? <small>tap to take it out</small></p>
-      <div class="picks" id="skips">${GENRES.map((g) => {
-        const out = prefs.skip.includes(g.id), locked = needed.has(g.id);
-        return `<button type="button" class="pick ${out ? "no" : ""}" data-skip="${g.id}" ${locked ? "disabled" : ""} aria-pressed="${out}" aria-label="${out ? `Bring back ${esc(g.name)}` : `Take out ${esc(g.name)}`}"><i aria-hidden="true">${out ? "✕" : ""}</i>${esc(g.name)}</button>`;
-      }).join("")}</div>
-      <p class="summary" aria-live="polite">${summary ? `Looking for: <b>${esc(summary)}</b>` : "Nothing picked: anything goes."}${summary ? ` <button type="button" class="textlink" id="picks-clear">Clear</button>` : ""}</p>
-      ${prefs.kids ? `<p class="hint">With kids watching, every pick is family-friendly${prefs.moods.includes("scary") ? ". Scare me becomes spooky but kid-safe: ghosts, monsters and Halloween fun, nothing truly scary" : ""}.</p>` : ""}`;
+      <details class="fold"${prefs.themes.length ? " open" : ""}><summary>Something specific? <small${prefs.themes.length ? "" : ' class="ex"'}>${prefs.themes.length ? `${prefs.themes.length} picked` : "heists, ghosts, time travel…"}</small></summary>
+        <div class="chips" id="themes">${themes.map((t) => chip(t.id, t.name, prefs.themes.includes(t.id))).join("")}</div>
+      </details>
+      <details class="fold"${prefs.skip.length ? " open" : ""}><summary>Leave something out? <small${prefs.skip.length ? "" : ' class="ex"'}>${prefs.skip.length ? `${prefs.skip.length} left out` : "animation, documentaries…"}</small></summary>
+        <div class="picks" id="skips">${GENRES.map((g) => {
+          const out = prefs.skip.includes(g.id), locked = needed.has(g.id);
+          return `<button type="button" class="pick ${out ? "no" : ""}" data-skip="${g.id}" ${locked ? "disabled" : ""} aria-pressed="${out}" aria-label="${out ? `Bring back ${esc(g.name)}` : `Take out ${esc(g.name)}`}"><i aria-hidden="true">${out ? "✕" : ""}</i>${esc(g.name)}</button>`;
+        }).join("")}</div>
+      </details>
+      ${prefs.moods.length > 1 ? `<div class="match"><span>Mix them:</span><div class="chips" id="match">${chip("any", "any of these", prefs.match === "any")}${chip("all", "all at once", prefs.match === "all")}</div>
+        <small>${prefs.match === "all" ? "all together, like an action horror" : "any one of them"}</small></div>` : ""}
+      ${summary ? `<p class="summary" aria-live="polite">Looking for: <b>${esc(summary)}</b> <button type="button" class="textlink" id="picks-clear">Clear</button></p>` : ""}
+      ${prefs.kids ? `<p class="hint">With kids watching, every pick is family-friendly${prefs.moods.includes("scary") ? ". Scare me becomes spooky but kid-safe" : ""}.</p>` : ""}`;
   }
   function runtimeHtml() {
     const opts = `min="${RUNTIME.min}" max="${RUNTIME.max}" step="${RUNTIME.step}"`;
@@ -737,7 +747,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     if (b.id === "svc-done") return go("quiz");
     if (b.id === "retry") { view.error = null; counts.clear(); return go(view.screen === "results" ? "quiz" : view.screen); }
     if (group === "mode") { prefs.mode = id; save(); return render(); }
-    if (group === "moods") {
+    if (group === "moods" || group === "moods-more") {
       prefs.moods = toggleIn(prefs.moods, id);
       // A mood you add is never also left out.
       const needed = neededBy(prefs.moods);
