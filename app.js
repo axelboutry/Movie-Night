@@ -456,7 +456,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
             <button type="button" class="btn red" id="random">Surprise me</button>
           </div>
           ${links(m)}
-          ${alts.length ? `<h2>Also on the shelf</h2><div class="alts">${alts.map((a, i) => spine(a, i + 1)).join("")}</div>` : ""}
+          ${alts.length ? `<h2>Also on the shelf</h2><div class="alts">${alts.map((a, i) => spine(a, a.id)).join("")}</div>` : ""}
         </div>
       </div>`;
   }
@@ -803,9 +803,11 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     if (b.id === "next") { passOn(view.ranked[view.idx]); view.idx++; render(); return topUp(); }
     if (b.id === "next3") { view.ranked.slice(view.idx, view.idx + 3).forEach(passOn); view.idx += 3; render(); window.scrollTo({ top: 0 }); return topUp(); }
     if (b.dataset.jump) {
-      const r = [...view.ranked];
-      const cur = r.splice(view.idx, 1)[0];
-      r.splice(view.idx + +b.dataset.jump - 1, 0, cur);
+      // Put the tapped tape on top, found by its id so the order on screen
+      // and the order in the list can never disagree.
+      const want = +b.dataset.jump;
+      const r = view.ranked.filter((x) => x !== want);
+      r.splice(view.idx, 0, want);
       view.ranked = r;
       render();
       return window.scrollTo({ top: 0 });
