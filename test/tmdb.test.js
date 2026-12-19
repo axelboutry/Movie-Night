@@ -340,3 +340,10 @@ test("movies and shows together take turns", async () => {
   const kids = await discover({ services: "netflix", kind: "tv", kids: "1" });
   assert.equal(kids.movies.length, 0, "a TV-MA show never reaches kids");
 });
+
+test("reviews leave out ratings far from the title's average", async () => {
+  const { reviewsOf } = await import("../lib/tmdb.js");
+  const r = (author, rating) => ({ author, content: "words", author_details: { rating } });
+  const out = reviewsOf({ results: [r("rant", 1), r("none", null), r("fan", 9), r("close", 8.5)] }, 8.6);
+  assert.deepEqual(out.map((x) => x.author), ["close", "fan", "none"]);
+});
