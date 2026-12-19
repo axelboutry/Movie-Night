@@ -63,14 +63,15 @@ export const THEMES = [
 // Moods only ever add: each one brings in its genres (or themes). Genres you don't want are
 // left out separately, so picking a mood never removes anything.
 export const PRESETS = [
-  { id: "laugh", name: "Laugh out loud", want: ["comedy"] },
-  { id: "feelgood", name: "Feel-good", want: ["comedy", "family", "romance", "musical"] },
-  { id: "action", name: "Big action", want: ["action"] },
-  { id: "scary", name: "Scare me", want: ["horror"] },
-  { id: "thrill", name: "Edge of my seat", want: ["thriller"] },
-  { id: "mind", name: "Mind-bending", want: ["t:twist", "t:time", "t:worlds"] },
-  { id: "cry", name: "A good cry", want: ["drama"] },
-  { id: "romance", name: "Romantic", want: ["romance"] },
+  // core: shown up front; the rest sit behind "More moods".
+  { id: "laugh", name: "Laugh out loud", want: ["comedy"], core: true },
+  { id: "feelgood", name: "Feel-good", want: ["comedy", "family", "romance", "musical"], core: true },
+  { id: "action", name: "Big action", want: ["action"], core: true },
+  { id: "scary", name: "Scare me", want: ["horror"], core: true },
+  { id: "thrill", name: "Edge of my seat", want: ["thriller"], core: true },
+  { id: "mind", name: "Mind-bending", want: ["t:twist", "t:time", "t:worlds"], core: true },
+  { id: "cry", name: "A good cry", want: ["drama"], core: true },
+  { id: "romance", name: "Romantic", want: ["romance"], core: true },
   { id: "epic", name: "Epic adventure", want: ["adventure", "fantasy"] },
   { id: "scifi", name: "Sci-fi", want: ["scifi"] },
   { id: "crime", name: "Crime", want: ["crime"] },
