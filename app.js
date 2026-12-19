@@ -1,6 +1,6 @@
 // Web UI. Picking logic lives in engine.js; movie data comes from our own /api functions,
 // which talk to TMDB with the secret key so the browser never sees it.
-import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashes, moodSpec, moodsFor, runtime, rank, reason } from "./engine.js";
+import { SERVICES, GENRES, THEMES, PRESETS, DECADES, LANGUAGES, FOREIGN, RUNTIME, presetsFor, fromOldMood, describe, runtimeLabel, runtime, rank, reason } from "./engine.js";
 
 {
   const KEY = "movienight.v2";
@@ -8,7 +8,7 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // saved: a small card (title, year, poster) for every movie on your lists, so lists show without a lookup.
-  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], langs: [], passed: [], saved: {}, mode: "solo", kids: false, anywhere: false, mood: "any", sub: "", time: "mid", letterboxd: null, ratings: {} };
+  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], langs: [], passed: [], saved: {}, mode: "solo", kind: "movie", kids: false, anywhere: false, want: [], match: "any", rmin: RUNTIME.min, rmax: RUNTIME.max, letterboxd: null, ratings: {} };
   let prefs = { ...DEFAULT_PREFS };
   let view = {
     screen: "quiz", tab: "watch", ranked: [], idx: 0, chosen: null,
@@ -27,12 +27,23 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
   function load() {
     let p;
     try { p = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { p = { ...DEFAULT_PREFS }; }
-    p.mood = OLD_MOODS[p.mood] || p.mood;
+    // Saved answers from before moods and skips became one step, and before the runtime range.
+    if (p.mood) {
+      const old = fromOldMood(p.mood);
+      p.want = old.want;
+      p.skip = [...new Set([...(p.skip || []), ...old.no])].filter((g) => !old.want.includes(g));
+      delete p.mood; delete p.sub;
+    }
+    if (p.time) {
+      p.rmax = { short: 105, mid: 135 }[p.time] || RUNTIME.max;
+      delete p.time;
+    }
+    if (!Array.isArray(p.want)) p.want = [];
+    if (!Array.isArray(p.skip)) p.skip = [];
     if (!Array.isArray(p.decades)) p.decades = [];
     if (!Array.isArray(p.passed)) p.passed = [];
     if (!Array.isArray(p.langs)) p.langs = [];
     if (!p.ratings || typeof p.ratings !== "object") p.ratings = {};
-    if (!moodsFor().some((m) => m.id === p.mood)) p.mood = "any";
     return p;
   }
   const card = (m) => ({ id: m.id, title: m.title, year: m.year, poster: m.poster, minutes: m.minutes || null });
@@ -48,7 +59,7 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
     return data;
   }
   const quizQuery = (p = prefs) => ({
-    services: p.services.join(","), mood: p.mood, sub: p.mood === "any" ? "" : p.sub, time: p.time, skip: p.skip.join(","), kids: p.kids ? "1" : "0",
+    services: p.services.join(","), kind: p.kind, want: p.want.join(","), match: p.match, skip: p.skip.join(","), rmin: p.rmin, rmax: p.rmax, kids: p.kids ? "1" : "0",
     anywhere: p.anywhere ? "1" : "0", decades: p.decades.join(","), langs: p.langs.join(","),
   });
   const qkey = (q) => new URLSearchParams(q).toString();
@@ -124,7 +135,7 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
   }
   function setCount(n) {
     const el = document.getElementById("count");
-    if (el) el.textContent = n === undefined ? "" : n ? `${n.toLocaleString()} movie${n === 1 ? "" : "s"} on the shelves so far.` : "Nothing on the shelves with these answers. Go back and loosen something.";
+    if (el) el.textContent = n === undefined ? "" : n ? `${n.toLocaleString()} ${prefs.kind === "movie" ? "movie" : "title"}${n === 1 ? "" : "s"} on the shelves so far.` : "Nothing on the shelves with these answers. Go back and loosen something.";
   }
   function setFindButton(b, n) {
     if (!b) return;
@@ -138,20 +149,33 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
   function poster(m, extra = "") {
     const [c1, c2] = PALETTE[(m.id || 0) % PALETTE.length];
     const img = m.poster ? `<img src="${esc(m.poster)}" alt="" loading="lazy" decoding="async" onerror="this.parentElement.classList.remove('has-img');this.remove()">` : "";
-    return `<div class="poster${img ? " has-img" : ""}" style="--c1:${c1};--c2:${c2}">${img}${extra}<b>${esc(m.title)}</b><small>${[m.year, runtime(m.minutes)].filter(Boolean).join(" · ")}</small></div>`;
+    return `<div class="poster${img ? " has-img" : ""}" style="--c1:${c1};--c2:${c2}">${img}${extra}<b>${esc(m.title)}</b><small>${length(m)}</small></div>`;
   }
+  // Year and length: "2019 · 1h 52", or "2019 · TV · 3 seasons" for a show.
+  const seasons = (m) => (m.seasons ? `${m.seasons} season${m.seasons === 1 ? "" : "s"}` : "");
+  const length = (m) => (m.kind === "tv" ? [m.year, "TV", seasons(m)] : [m.year, runtime(m.minutes)]).filter(Boolean).join(" · ");
   // A VHS tape spine for the shelf of other picks.
   function spine(m, jump) {
     const [c1, c2] = PALETTE[(m.id || 0) % PALETTE.length];
     return `<button type="button" class="spine" data-jump="${jump}" aria-label="Show ${esc(m.title)}" style="--c1:${c1};--c2:${c2}">${m.poster ? `<img src="${esc(m.poster)}" alt="" loading="lazy" onerror="this.remove()">` : ""}<b>${esc(m.title)}</b><small>${esc(m.year || "")}</small></button>`;
   }
   const tags = (m) => (m.genres || []).slice(0, 3).map((g) => `<span class="tag">${esc(g)}</span>`).join("");
-  const facts = (m) => [m.year, runtime(m.minutes), m.cert, m.rating ? `★ ${m.rating}` : ""].filter(Boolean).map((t) => `<span class="tag">${esc(t)}</span>`).join("");
+  const facts = (m) => [m.year, m.kind === "tv" ? "TV show" : "", m.kind === "tv" ? seasons(m) : runtime(m.minutes), m.cert, m.rating ? `★ ${m.rating}` : ""].filter(Boolean).map((t) => `<span class="tag">${esc(t)}</span>`).join("");
   const q = (s) => encodeURIComponent(s);
   const links = (m) => `<div class="links">
       <a href="${esc(m.trailer || `https://www.youtube.com/results?search_query=${q(m.title + " " + (m.year || "") + " trailer")}`)}" target="_blank" rel="noopener">Watch the trailer</a>
       <a href="${esc(m.watchLink || `https://www.justwatch.com/us/search?q=${q(m.title)}`)}" target="_blank" rel="noopener">See where it streams</a>
     </div>`;
+  // A few short reviews, so you know what you're in for.
+  function reviews(m) {
+    const list = m.reviews || [];
+    const more = m.letterboxd ? `<a href="${esc(m.letterboxd)}" target="_blank" rel="noopener">Read reviews on Letterboxd ↗</a>` : "";
+    if (!list.length) return more ? `<div class="reviews">${more}</div>` : "";
+    return `<section class="reviews"><h2>What people say</h2>${list.map((r) => `<blockquote>
+        <p>${esc(r.text)}</p>
+        <footer>${esc(r.author)}${r.rating !== null ? ` · ★ ${esc(r.rating)}/10` : ""}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener">full review</a>` : ""}</footer>
+      </blockquote>`).join("")}${more}</section>`;
+  }
   const onMine = (m) => (m.services || []).some((s) => prefs.services.includes(s));
   const notMine = (m) => (onMine(m) ? "" : `<span class="tag off">Not on your services</span>`);
   // The one big button on a pick: opens the movie on the best service for you.
@@ -189,7 +213,7 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
   }
   // Big answer buttons for the questions: › for "tap to continue", a tick box for "pick several".
   const answers = (id, list, multi) => `<div class="answers${multi ? " multi" : ""}" id="${id}">${list.map(([v, label, on, cls, note]) =>
-    `<button type="button" class="answer ${cls || ""}" data-id="${esc(v)}" aria-pressed="${on}"${note ? " disabled" : ""}><span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ""}</span><i aria-hidden="true">${multi ? (on ? "✓" : "") : "›"}</i></button>`).join("")}</div>`;
+    `<button type="button" class="answer ${cls || ""}" data-id="${esc(v)}" aria-pressed="${on}"${note ? " disabled" : ""}><span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ""}</span><i aria-hidden="true">${on ? "✓" : ""}</i></button>`).join("")}</div>`;
   const chip = (id, label, on, cls = "") => `<button type="button" class="chip ${cls}" data-id="${esc(id)}" aria-pressed="${on}">${esc(label)}</button>`;
   const loadingScreen = (msg) => `<p class="lead" role="status"><span class="spinner"></span>${esc(msg)}</p>`;
 
@@ -227,13 +251,6 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
       <p class="note">Where each movie streams comes live from TMDB and JustWatch for the US, including ad-supported plans.</p>`;
   }
 
-  // Optional sections of the chosen mood's aisle (Ghosts, Slashers...).
-  function aisle() {
-    const mood = moodSpec(prefs.mood, prefs.kids);
-    if (!mood.subs) return "";
-    return `<div class="aisle"><p class="aisle-sign">${esc(mood.name)}: any kind in particular? <small>optional</small></p>
-      <div class="chips" id="sub">${chip("", "Any", !prefs.sub)}${mood.subs.map((x) => chip(x.id, x.name, prefs.sub === x.id)).join("")}</div></div>`;
-  }
   const newQuery = () => ({ services: prefs.services.join(","), kids: prefs.kids ? "1" : "0", wall: "new" });
   async function loadWall(key) {
     view.wall = { key, movies: null };
@@ -268,7 +285,7 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
 
   // The quiz walks one aisle per screen. Step 0 is the store entrance.
   const STEPS = 6;
-  const AISLES = ["Who's watching", "Mood", "Decades", "World cinema", "Time", "Skip"];
+  const AISLES = ["Who's watching", "Movies or shows", "Mood", "Decades", "World cinema", "Runtime"];
   function stepHeader(n, title, how) {
     return `<div class="steps">
         <button type="button" class="back" id="back">← Back</button>
@@ -320,47 +337,67 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
       </div>
     </div>`;
   }
+  // Every question waits for Continue; tapping an answer only selects it.
   function quizScreen() {
     const step = view.step || 0;
-    if (step === 1) return `${stepHeader(1, "Who's watching tonight?", "Tap one to continue.")}
+    if (step === 1) return `${stepHeader(1, "Who's watching tonight?", "Pick one, then tap Continue.")}
       ${answers("mode", [["solo", "Just me", prefs.mode === "solo"], ["group", "Me and others (we'll vote)", prefs.mode === "group"]])}
       <div class="switches">
         <label class="toggle"><input type="checkbox" id="kids" ${prefs.kids ? "checked" : ""}> Kids are watching too</label>
-        <label class="toggle"><input type="checkbox" id="anywhere" ${prefs.anywhere ? "checked" : ""}> Also show movies I'd have to rent or buy</label>
-      </div>`;
-    if (step === 2) {
-      const mood = moodSpec(prefs.mood, prefs.kids);
-      return `${stepHeader(2, "What are you in the mood for?", mood.subs && prefs.mood !== "any" ? "Want something more specific? Pick one below, or tap Continue." : "Tap one to continue.")}
-      ${answers("mood", moodsFor().map((m) => [m.id, moodSpec(m.id, prefs.kids).name, prefs.mood === m.id]))}
-      ${aisle()}
-      ${prefs.kids ? `<p class="hint">With kids watching, every pick is rated G or PG${prefs.mood === "scary" ? ". Spooky, kid-safe means family movies with ghosts, monsters and Halloween fun, nothing truly scary" : ""}.</p>` : ""}
-      ${mood.subs ? nextRow("Continue →") : ""}`;
-    }
-    if (step === 3) return `${stepHeader(3, "Any decade in mind?", "Pick as many as you like, or none for any decade. Then tap Continue.")}
+        <label class="toggle"><input type="checkbox" id="anywhere" ${prefs.anywhere ? "checked" : ""}> Also show ones I'd have to rent or buy</label>
+      </div>
+      ${nextRow("Continue →")}`;
+    if (step === 2) return `${stepHeader(2, "Movie or TV show?", "Pick one, then tap Continue.")}
+      ${answers("kind", [["movie", "Movies", prefs.kind === "movie"], ["tv", "TV shows", prefs.kind === "tv"], ["both", "Both", prefs.kind === "both"]])}
+      ${nextRow("Continue →")}`;
+    if (step === 3) return `${stepHeader(3, "What are you in the mood for?", "Tap a genre once to include it, twice to leave it out, three times to clear it. Or start from a quick mood.")}
+      ${pickerHtml()}
+      ${nextRow(prefs.want.length || prefs.skip.length ? "Continue →" : "Anything goes →")}`;
+    if (step === 4) return `${stepHeader(4, "Any decade in mind?", "Pick as many as you like, or none for any decade. Then tap Continue.")}
       ${answers("decades", DECADES.map((d) => [d.id, d.name, prefs.decades.includes(d.id)]), true)}
       ${nextRow(prefs.decades.length ? "Continue →" : "Any decade is fine →")}`;
-    if (step === 4) {
+    if (step === 5) {
       const allForeign = FOREIGN.every((l) => prefs.langs.includes(l)) && !prefs.langs.includes("en");
-      return `${stepHeader(4, "Up for a foreign film?", "Pick one or more languages, or none for any language. Then tap Continue.")}
+      return `${stepHeader(5, "Up for something foreign?", "Pick one or more languages, or none for any language. Then tap Continue.")}
       ${answers("langs", [["foreign", "Any foreign language", allForeign], ...LANGUAGES.map((l) => [l.id, l.name, prefs.langs.includes(l.id)])], true)}
       ${nextRow(prefs.langs.length ? "Continue →" : "Any language is fine →")}`;
     }
-    if (step === 5) return `${stepHeader(5, "How much time do you have?", "Tap one to continue.")}
-      ${answers("time", TIMES.map((t) => [t.id, t.name, prefs.time === t.id]))}`;
-    if (step === 6) return `${stepHeader(6, "Anything you don't want tonight?", "Optional. Tap any genre to leave it out, then find your movie.")}
-      ${skipAnswers()}
+    if (step === 6) return `${stepHeader(6, "How long a movie?", prefs.kind === "tv" ? "Shows aren't affected by this. Tap Find when you're ready." : "Drag to set the shortest and longest you'd watch.")}
+      ${runtimeHtml()}
       <div class="row">
-        <button type="button" class="btn go big" id="find">Find my movie</button>
+        <button type="button" class="btn go big" id="find">Find my ${prefs.kind === "tv" ? "show" : prefs.kind === "both" ? "pick" : "movie"}</button>
       </div>`;
     return entranceScreen();
   }
-  // Genres you can't skip because tonight's mood needs them are shown, but greyed out.
-  function skipAnswers() {
-    const mood = moodSpec(prefs.mood, prefs.kids);
-    return answers("skip", GENRES.map((g) => {
-      const blocked = !prefs.skip.includes(g.id) && clashes(mood, [...prefs.skip, g.id]).includes(g.id);
-      return [g.id, g.name, prefs.skip.includes(g.id), "skip", blocked ? `Needed for ${mood.name}` : ""];
-    }), true);
+  // Include / leave out, with AND or OR for what you include.
+  const pickState = (id) => (prefs.want.includes(id) ? "want" : prefs.skip.includes(id) ? "no" : "");
+  const pickChip = (p) => {
+    const st = pickState(p.id);
+    const label = st === "want" ? `Include ${p.name}` : st === "no" ? `Leave out ${p.name}` : p.name;
+    return `<button type="button" class="pick ${st}" data-pick-id="${esc(p.id)}" aria-label="${esc(label)}"><i aria-hidden="true">${st === "want" ? "✓" : st === "no" ? "✕" : ""}</i>${esc(p.name)}</button>`;
+  };
+  function pickerHtml() {
+    const summary = describe({ want: prefs.want, no: prefs.skip, match: prefs.match });
+    const themesOn = THEMES.some((t) => pickState(t.id));
+    return `<p class="aisle-sign">Quick moods</p>
+      <div class="chips presets" id="presets">${presetsFor().map((p) => chip(p.id, p.name, false)).join("")}</div>
+      <p class="aisle-sign">Genres</p>
+      <div class="picks" id="picks">${GENRES.map(pickChip).join("")}</div>
+      <details class="themes"${themesOn ? " open" : ""}><summary>More specific: heists, ghosts, time travel… <small>optional</small></summary>
+        <div class="picks" id="themes">${THEMES.map(pickChip).join("")}</div>
+      </details>
+      ${prefs.want.length > 1 ? `<div class="match"><span>Show ${prefs.kind === "movie" ? "movies" : "titles"} that are</span><div class="chips" id="match">${chip("any", "any of these", prefs.match === "any")}${chip("all", "all of these", prefs.match === "all")}</div></div>` : ""}
+      <p class="summary" aria-live="polite">${summary ? `Looking for: <b>${esc(summary)}</b>` : "Nothing picked: anything goes."}${prefs.want.length || prefs.skip.length ? ` <button type="button" class="textlink" id="picks-clear">Clear</button>` : ""}</p>
+      ${prefs.kids ? `<p class="hint">With kids watching, every pick is family-friendly${prefs.want.includes("horror") ? ". Horror becomes spooky but kid-safe: ghosts, monsters and Halloween fun, nothing truly scary" : ""}.</p>` : ""}`;
+  }
+  function runtimeHtml() {
+    const opts = `min="${RUNTIME.min}" max="${RUNTIME.max}" step="${RUNTIME.step}"`;
+    return `<div class="range">
+      <p class="range-label" id="range-label">${esc(runtimeLabel(prefs.rmin, prefs.rmax))}</p>
+      <label>Shortest <input type="range" id="rmin" ${opts} value="${prefs.rmin}"></label>
+      <label>Longest <input type="range" id="rmax" ${opts} value="${prefs.rmax}"></label>
+      <p class="hint">Slide Longest all the way right for no limit.</p>
+    </div>`;
   }
   function step(n) {
     view.step = Math.max(0, Math.min(STEPS, n));
@@ -397,6 +434,7 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
           ${m.overview ? `<p class="overview">${esc(m.overview)}</p>` : ""}
           ${providers(m)}${store(m)}
           ${why ? `<p class="why">Picked for you: ${esc(why)}.</p>` : ""}
+          ${reviews(m)}
           <div class="row" style="margin-top:10px">
             <button type="button" class="btn big" id="next">Not this one, show me another</button>
           </div>
@@ -568,7 +606,7 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
   async function loadPopular(key) {
     view.popular = { key, movies: null };
     try {
-      const data = await api("movies", { services: key, mood: "any", time: "any", lite: "1" });
+      const data = await api("movies", { services: key, lite: "1" });
       if (view.popular?.key !== key) return;
       view.popular.movies = data.movies;
     } catch {
@@ -628,7 +666,7 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
     view.more = false;
   }
   function find() { shuffleFrom(quizQuery(), "Finding your movie…"); }
-  function random() { shuffleFrom(quizQuery({ ...prefs, mood: "any" }), "Picking something for you…"); }
+  function random() { shuffleFrom(quizQuery({ ...prefs, want: [] }), "Picking something for you…"); }
   function shuffleFrom(query, msg) {
     busy(msg, async () => {
       startQueue(query);
@@ -678,6 +716,8 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
     prefs.passed = [...prefs.passed.filter((x) => x !== id), id].slice(-300);
     save();
   }
+  // Redraws without jumping back to the top of the page.
+  function keepScroll(fn) { const y = window.scrollY; fn(); window.scrollTo({ top: y }); }
   const toggleIn = (arr, id) => (arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id]);
   const nameOf = (id) => lookup(id)?.title || "That movie";
 
@@ -689,39 +729,43 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
     if (group === "svc") { prefs.services = toggleIn(prefs.services, id); save(); return render(); }
     if (b.id === "svc-done") return go("quiz");
     if (b.id === "retry") { view.error = null; counts.clear(); return go(view.screen === "results" ? "quiz" : view.screen); }
-    if (group === "mode") { prefs.mode = id; save(); return step(2); }
-    if (group === "sub") { prefs.sub = id; save(); return step(3); }
+    if (group === "mode") { prefs.mode = id; save(); return render(); }
+    if (group === "kind") { prefs.kind = id; save(); return render(); }
+    if (b.dataset.pickId) {
+      // Cycles: nothing -> include -> leave out -> nothing.
+      const pid = b.dataset.pickId, st = pickState(pid);
+      prefs.want = prefs.want.filter((x) => x !== pid);
+      prefs.skip = prefs.skip.filter((x) => x !== pid);
+      if (st === "") prefs.want.push(pid);
+      else if (st === "want") prefs.skip.push(pid);
+      save();
+      return keepScroll(render);
+    }
+    if (group === "presets") {
+      const p = PRESETS.find((x) => x.id === id);
+      prefs.want = [...p.want];
+      prefs.skip = [...(p.no || [])];
+      prefs.match = "any";
+      save();
+      keepScroll(render);
+      return toast(`${p.name}: change any genre below to fine-tune it`);
+    }
+    if (group === "match") { prefs.match = id; save(); return keepScroll(render); }
+    if (b.id === "picks-clear") { prefs.want = []; prefs.skip = []; save(); return keepScroll(render); }
     if (b.id === "start") return step(1);
     if (b.id === "lb-sync") return syncLetterboxd(prefs.letterboxd.user);
     if (b.id === "lb-off") { prefs.letterboxd = null; save(); render(); return toast("Disconnected. Your seen-it list stays as it is."); }
     if (b.id === "open-new" || b.id === "open-like") { view.extra = b.id === "open-new" ? "new" : "like"; render(); return window.scrollTo({ top: 0 }); }
     if (b.id === "extra-back") { view.extra = null; return render(); }
-    // Straight to the language aisle; the other answers keep what you picked last time.
-    if (b.id === "open-world") return step(4);
+    if (b.id === "open-world") {
+      // The whole quiz, with foreign languages already picked (you can change them in aisle 5).
+      if (!prefs.langs.length || prefs.langs.includes("en")) prefs.langs = [...FOREIGN];
+      save();
+      step(1);
+      return toast("World cinema: every foreign language is picked. Change it on question 5.");
+    }
     if (b.id === "back") return step(view.step - 1);
     if (b.id === "step-next" || b.id === "step-skip") return step(view.step + 1);
-    if (group === "mood") {
-      prefs.mood = id;
-      prefs.sub = "";
-      const clash = clashes(moodSpec(id, prefs.kids), prefs.skip);
-      prefs.skip = prefs.skip.filter((g) => !clash.includes(g));
-      save();
-      if (moodSpec(id, prefs.kids).subs) { render(); document.querySelector(".aisle")?.scrollIntoView({ behavior: "smooth", block: "start" }); }
-      else step(3);
-      if (clash.length) toast(`No longer skipping ${clash.map((g) => GENRES.find((x) => x.id === g).name.toLowerCase()).join(", ")}`);
-      return;
-    }
-    if (group === "time") { prefs.time = id; save(); return step(6); }
-    if (group === "skip") {
-      prefs.skip = toggleIn(prefs.skip, id);
-      const mood = moodSpec(prefs.mood, prefs.kids);
-      const clash = prefs.skip.includes(id) && clashes(mood, prefs.skip).length > 0;
-      if (clash) prefs.mood = "any";
-      save();
-      render();
-      if (clash) toast(`Mood changed from ${mood.name} to Surprise me`);
-      return;
-    }
     if (group === "tabs") { view.tab = id; return render(); }
     if (group === "decades") { prefs.decades = toggleIn(prefs.decades, id); save(); return render(); }
     if (group === "langs") {
@@ -794,8 +838,19 @@ import { SERVICES, TIMES, GENRES, DECADES, LANGUAGES, FOREIGN, OLD_MOODS, clashe
     }
     if (b.id === "unseen") { prefs.seen = prefs.seen.filter((x) => x !== view.chosen); forget(view.chosen); save(); return go("quiz"); }
   });
+  // Runtime sliders: the label follows as you drag; shortest and longest never cross.
+  app.addEventListener("input", (e) => {
+    if (e.target.id !== "rmin" && e.target.id !== "rmax") return;
+    const v = +e.target.value;
+    if (e.target.id === "rmin") { prefs.rmin = v; if (prefs.rmax < v) prefs.rmax = v; }
+    else { prefs.rmax = v; if (prefs.rmin > v) prefs.rmin = v; }
+    document.getElementById("rmin").value = prefs.rmin;
+    document.getElementById("rmax").value = prefs.rmax;
+    document.getElementById("range-label").textContent = runtimeLabel(prefs.rmin, prefs.rmax);
+  });
   app.addEventListener("change", (e) => {
-    if (e.target.id === "kids") { prefs.kids = e.target.checked; prefs.sub = ""; save(); render(); }
+    if (e.target.id === "kids") { prefs.kids = e.target.checked; save(); render(); }
+    if (e.target.id === "rmin" || e.target.id === "rmax") { save(); refreshCount(); }
     if (e.target.id === "lb-file" && e.target.files.length) return importLetterboxd([...e.target.files]);
     if (e.target.id === "anywhere") { prefs.anywhere = e.target.checked; save(); render(); }
   });
