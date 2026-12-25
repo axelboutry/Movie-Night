@@ -1,4 +1,4 @@
-// GET /api/people?q=tom+hanks: actors by name, for looking up their movies.
+// GET /api/people?q=tom+hanks: actors and directors by name, for looking up their movies.
 import { handler } from "../lib/respond.js";
 import { searchPeople } from "../lib/tmdb.js";
 

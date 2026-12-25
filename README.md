@@ -5,7 +5,7 @@ A phone-friendly movie picker. Choose your streaming services once, answer six q
 - **New Releases wall**: well-rated movies from the last nine months that are streaming on your services now.
 - **Aisles**: who's watching, mood (with optional sections like Ghosts, Slashers or Heist), decades, time and genres to skip.
 - **Swipe a pick**: left for the next one, right to save it to your watchlist.
-- **Look up a movie or an actor**: an actor shows their movies, the ones on your services first. A movie shows its story, cast, scores, reviews and where to watch it; tap **Show me movies like this**.
+- **Look up a movie, actor or director**: a person shows their movies, the ones on your services first. A movie shows its story, cast, scores, reviews and where to watch it; tap **Show me movies like this**.
 - **Also show movies I'd have to rent or buy**: go beyond your services. Those picks are marked "Not on your services" and show where to rent or buy them.
 - **Just me / With others**: one pick at a time, or three tapes to vote on.
 - **Nah, next** and **Just pick for me**.

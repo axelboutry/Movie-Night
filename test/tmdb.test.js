@@ -63,12 +63,13 @@ globalThis.fetch = async (url) => {
       { provider_name: "Netflix", logo_path: "/n.png" }, { provider_name: "HBO Max Amazon Channel", logo_path: "/c.png" }],
       rent: [{ provider_name: "Google Play Movies", logo_path: "/g.png" }, { provider_name: "Some Shop", logo_path: "/s.png" }] } } },
     videos: { results: [{ site: "YouTube", type: "Teaser", key: "t" }, { site: "YouTube", type: "Trailer", official: true, key: "abc" }] },
-    credits: { cast: Array.from({ length: 8 }, (_, i) => ({ name: `Actor ${i + 1}` })), crew: [{ name: "Wren", job: "Writer" }, { name: "Dee", job: "Director" }] },
+    credits: { cast: Array.from({ length: 8 }, (_, i) => ({ name: `Actor ${i + 1}` })), crew: [{ name: "Wren", job: "Writer" }, { id: 9, name: "Dee", job: "Director" }] },
     release_dates: { results: [{ iso_3166_1: "US", release_dates: [{ certification: "" }, { certification: "PG-13" }] }] },
   });
   if (u.pathname.endsWith("/search/person")) return json({ results: [
     { id: 31, name: "Tom", known_for_department: "Acting", profile_path: "/t.jpg", known_for: [{ media_type: "movie" }] },
     { id: 32, name: "Tom No Photo", known_for_department: "Acting", profile_path: null, known_for: [{ media_type: "movie" }] },
+    { id: 34, name: "Tom Director", known_for_department: "Directing", profile_path: "/d.jpg", known_for: [{ media_type: "movie" }] },
     { id: 33, name: "Tom Sound", known_for_department: "Sound", profile_path: "/s.jpg", known_for: [{ media_type: "movie" }] },
   ] });
   if (u.pathname.endsWith("/person/31")) return json({ id: 31, name: "Tom", movie_credits: { cast: [
@@ -77,6 +78,9 @@ globalThis.fetch = async (url) => {
     { id: 1, title: "A", release_date: "2020-05-01", vote_count: 100, character: "Al's twin" },
     { id: 51, title: "Awards night", release_date: "2001-01-01", vote_count: 900, character: "Self - Host" },
     { id: 52, title: "Obscure", release_date: "2002-01-01", vote_count: 2, character: "Cy" },
+  ], crew: [
+    { id: 53, title: "Directed", release_date: "2003-01-01", vote_count: 90, job: "Director" },
+    { id: 54, title: "Only produced", release_date: "2004-01-01", vote_count: 90, job: "Producer" },
   ] } });
   if (u.pathname.endsWith("/search/movie")) return json({ results: [{ id: 1, title: "A" }, { id: 2, title: "B" }] });
   return json({}, 404);
@@ -365,6 +369,7 @@ test("reviews leave out ratings far from the title's average", async () => {
 test("details name the director and the main cast", async () => {
   const m = await details(1);
   assert.deepEqual(m.directors, ["Dee"]);
+  assert.deepEqual(m.directorIds, [9]);
   assert.deepEqual(m.cast, ["Actor 1", "Actor 2", "Actor 3", "Actor 4", "Actor 5", "Actor 6"]);
   assert.deepEqual((await details(2)).cast, [], "no credits is fine");
 });
@@ -374,16 +379,17 @@ test("title search returns movies", async () => {
   assert.deepEqual(movies.map((m) => m.kind), ["movie", "movie"]);
 });
 
-test("actor search keeps actors with a photo", async () => {
-  assert.deepEqual((await searchPeople("tom")).people.map((p) => p.name), ["Tom"]);
+test("people search keeps actors and directors with a photo", async () => {
+  assert.deepEqual((await searchPeople("tom")).people.map((p) => [p.name, p.role]), [["Tom", "actor"], ["Tom Director", "director"]]);
   assert.deepEqual((await searchPeople(" ")).people, []);
 });
 
 test("an actor's movies put the ones on your services first", async () => {
   const p = await person({ id: "31", services: "netflix" });
   assert.deepEqual(p.movies.map((m) => [m.id, m.mine]), [[1, true], [50, false]], "no repeats, awards shows or obscure titles");
-  const cast = calls.findLast((u) => u.searchParams.get("with_cast"));
-  assert.equal(cast.searchParams.get("with_cast"), "31");
+  assert.deepEqual(p.directed.map((m) => m.id), [53], "directed, not produced");
+  const cast = calls.findLast((u) => u.searchParams.get("with_people"));
+  assert.equal(cast.searchParams.get("with_people"), "31");
   assert.ok(cast.searchParams.get("with_watch_providers").split("|").includes("8"));
   await assert.rejects(person({ id: "x" }), RangeError);
 });
