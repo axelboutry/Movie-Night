@@ -199,8 +199,12 @@ p.lead{color:var(--dim);margin:0 0 8px;max-width:60ch}
 .who{display:flex;align-items:center;gap:14px}
 /* Swiping a pick: up and down still scrolls, sideways is ours */
 .stage{touch-action:pan-y}
-.swipe-tip{display:none;margin:0;text-align:center;font-size:14px;color:var(--dim)}
-@media(pointer:coarse){.swipe-tip{display:block}}
+.swipe-tip{display:none;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 4px}
+.swipe-tip span{padding:8px 10px;border-radius:8px;border:2px solid #ffb3b8;background:var(--bg2);font-size:14px;line-height:1.3}
+.swipe-tip .save{border-color:var(--sign);text-align:right}
+.swipe-tip b{display:block;font-size:16px;color:#ffb3b8}
+.swipe-tip .save b{color:var(--sign)}
+@media(pointer:coarse){.swipe-tip{display:grid}}
 .stamp{position:fixed;top:40%;left:50%;z-index:8;transform:translate(-50%,-50%) rotate(-8deg);padding:12px 22px;border-radius:10px;border:4px solid;font:400 32px/1 "Bungee",Impact,sans-serif;text-transform:uppercase;background:var(--bg2);opacity:.6;pointer-events:none}
 .stamp.no{color:#ffb3b8}.stamp.yes{color:var(--sign)}.stamp.set{opacity:1}
 .people{margin:0 0 6px;max-width:60ch}
@@ -254,6 +258,8 @@ p.lead{color:var(--dim);margin:0 0 8px;max-width:60ch}
 .credit{max-width:980px;margin:0 auto;padding:0 16px 32px;font-size:12px;color:var(--dim)}
 .credit b{display:block;font:400 16px/1.2 "Bungee",sans-serif;color:var(--sign);margin-bottom:6px}
 @media(prefers-reduced-motion:no-preference){.stage>.poster{animation:rise .35s ease-out}@keyframes rise{from{transform:translateY(10px);opacity:0}}.spine{transition:transform .15s}}
+/* A little wiggle shows the pick can be swiped */
+@media(pointer:coarse) and (prefers-reduced-motion:no-preference){.stage.nudge>.poster{animation:rise .35s ease-out,nudge 1.4s ease-in-out .9s}@keyframes nudge{25%{transform:translateX(-26px) rotate(-3deg)}70%{transform:translateX(26px) rotate(3deg)}}}
 </style>
 </head>
 <body>

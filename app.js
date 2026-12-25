@@ -8,7 +8,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // saved: a small card (title, year, poster) for every movie on your lists, so lists show without a lookup.
-  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], langs: [], passed: [], saved: {}, mode: "solo", kind: "movie", kids: false, anywhere: false, moods: [], themes: [], match: "any", rmin: RUNTIME.min, rmax: RUNTIME.max, letterboxd: null, ratings: {}, swiped: false };
+  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], langs: [], passed: [], saved: {}, mode: "solo", kind: "movie", kids: false, anywhere: false, moods: [], themes: [], match: "any", rmin: RUNTIME.min, rmax: RUNTIME.max, letterboxd: null, ratings: {}, swiped: [] };
   let prefs = { ...DEFAULT_PREFS };
   let view = {
     screen: "quiz", tab: "watch", ranked: [], idx: 0, chosen: null,
@@ -44,6 +44,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     if (!Array.isArray(p.decades)) p.decades = [];
     if (!Array.isArray(p.passed)) p.passed = [];
     if (!Array.isArray(p.langs)) p.langs = [];
+    if (!Array.isArray(p.swiped)) p.swiped = [];
     if (!p.ratings || typeof p.ratings !== "object") p.ratings = {};
     return p;
   }
@@ -321,13 +322,13 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     }
     if (view.extra === "look") return `<div class="steps"><button type="button" class="back" id="extra-back">← Back</button></div>
       <h1>Look up a movie or actor</h1>
-      <p class="how">Type a movie or an actor.</p>
+      <p class="how">Type a movie to see all about it, or an actor to see the movies they're in.</p>
       <form class="search" id="look-search" role="search">
-        <input type="search" name="q" placeholder="A movie or an actor" aria-label="A movie or an actor" value="${esc(view.lookQ)}" autocomplete="off">
+        <input type="search" name="q" placeholder="Movie title or actor's name" aria-label="Movie title or actor's name" value="${esc(view.lookQ)}" autocomplete="off">
         <button type="submit" class="btn">Search</button>
       </form>
-      ${view.lookPeople.length ? `<div class="actors">${view.lookPeople.map((p) => `<button type="button" class="actor" data-person="${p.id}">${face(p)}<span>${esc(p.name)}<small>See their movies</small></span></button>`).join("")}</div>` : ""}
-      ${view.lookResults ? (view.lookResults.length ? `<div class="grid">${view.lookResults.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : view.lookPeople.length ? "" : `<p class="empty">Nothing found for “${esc(view.lookQ)}”.</p>`) : favourites()}`;
+      ${view.lookPeople.length ? `<h2>Actors</h2><div class="actors">${view.lookPeople.map((p) => `<button type="button" class="actor" data-person="${p.id}">${face(p)}<span>${esc(p.name)}<small>See their movies</small></span></button>`).join("")}</div>` : ""}
+      ${view.lookResults ? (view.lookResults.length ? `<h2>Movies</h2><div class="grid">${view.lookResults.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : view.lookPeople.length ? "" : `<p class="empty">Nothing found for “${esc(view.lookQ)}”.</p>`) : favourites()}`;
     return `<div class="door">
       <h1>What are we watching tonight?</h1>
       <p class="lead intro">Answer a few quick questions and get something you can watch tonight.</p>
@@ -441,11 +442,13 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     const alts = list.slice(view.idx + 1, view.idx + 6);
     const saved = prefs.watch.includes(m.id);
     const why = reason(m, { ...prefs, liked: view.liked?.title });
+    // Shown until you've swiped both ways once.
+    const learning = !["next", "save"].every((d) => prefs.swiped.includes(d));
     return `${back}
-      <div class="stage">
+      ${learning ? `<div class="swipe-tip"><span><b>← Swipe left</b>Show me another</span><span class="save"><b>Swipe right →</b>Save for later</span></div>` : ""}
+      <div class="stage${learning ? " nudge" : ""}">
         ${poster(m, "<em>Staff pick</em>")}
         <div>
-          ${prefs.swiped ? "" : `<p class="swipe-tip">← Next · swipe · Save →</p>`}
           <h1>${esc(m.title)}</h1>
           <div class="meta">${notMine(m)}${facts(m)}${tags(m)}</div>
           ${watchButton(m, "pick")}
@@ -1023,7 +1026,8 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     if (Math.abs(swipe.dx) < FAR) return endSwipe();
     const { stage, dx } = swipe;
     swipe.done = true;
-    prefs.swiped = true; // they've got it, so the tip can go
+    const way = dx < 0 ? "next" : "save";
+    if (!prefs.swiped.includes(way)) prefs.swiped = [...prefs.swiped, way]; // nextPick and saveAndNext save it
     stage.style.transition = "transform .16s ease-in, opacity .16s";
     stage.style.transform = `translateX(${dx < 0 ? -110 : 110}%)`;
     stage.style.opacity = 0;
