@@ -4,7 +4,7 @@ A phone-friendly movie picker. Choose your streaming services once, answer six q
 
 - **New Releases wall**: well-rated movies from the last nine months that are streaming on your services now.
 - **Aisles**: who's watching, mood (with optional sections like Ghosts, Slashers or Heist), decades, time and genres to skip.
-- **Because you liked…**: name a movie you love and get picks with a similar feel.
+- **Look up a movie**: see its story, cast, scores, reviews and where to watch it, then tap **Show me movies like this**. Quiz answers from earlier don't limit these.
 - **Also show movies I'd have to rent or buy**: go beyond your services. Those picks are marked "Not on your services" and show where to rent or buy them.
 - **Just me / With others**: one pick at a time, or three tapes to vote on.
 - **Nah, next** and **Just pick for me**.

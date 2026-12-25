@@ -14,7 +14,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     screen: "quiz", tab: "watch", ranked: [], idx: 0, chosen: null,
     query: null, pages: [], totalPages: 0, more: false, loading: "", error: null,
     searchQ: "", searchResults: null, popular: null,
-    liked: null, likeQ: "", likeResults: null, wall: null, step: 0, extra: null,
+    liked: null, lookup: null, lookQ: "", lookResults: null, wall: null, step: 0, extra: null,
   };
   const movies = new Map(); // id -> full details from /api/movies or /api/movie
   const counts = new Map(); // quiz query -> number of matches
@@ -303,13 +303,13 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       ${skip ? `<button type="button" class="btn big" id="step-skip">${skip}</button>` : ""}
     </div>`;
 
-  // Your best-rated Letterboxd films, as a quick start for Because you liked.
+  // Your best-rated Letterboxd films, as a quick start for looking up a movie.
   function favourites() {
     const top = Object.entries(prefs.ratings).filter(([, r]) => r >= 4).sort((a, b) => b[1] - a[1])
       .map(([id]) => prefs.saved[id]).filter(Boolean).slice(0, 12);
     if (!top.length) return "";
     return `<p class="how">Your favourites on Letterboxd. Tap one:</p>
-      <div class="wall-shelf favs" id="like-pick">${top.map((m) => `<button type="button" data-like="${m.id}" aria-label="More like ${esc(m.title)}">${poster(m)}<small>${esc(m.title)}</small></button>`).join("")}</div>`;
+      <div class="wall-shelf favs">${top.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}">${poster(m)}<small>${esc(m.title)}</small></button>`).join("")}</div>`;
   }
   // The front door: one line, one big button. Extras sit behind two small links.
   function entranceScreen() {
@@ -318,15 +318,14 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       if (!view.wall || view.wall.key !== key) loadWall(key);
       return `<div class="steps"><button type="button" class="back" id="extra-back">← Back</button></div>${wallHtml()}`;
     }
-    if (view.extra === "like") return `<div class="steps"><button type="button" class="back" id="extra-back">← Back</button></div>
-      <h1>Because you liked…</h1>
-      ${favourites()}
-      <p class="how">Type a movie you love, then tap it to get movies with the same feel.</p>
-      <form class="search" id="like-search" role="search">
-        <input type="search" name="q" placeholder="A movie you love" aria-label="A movie you love" value="${esc(view.likeQ)}" autocomplete="off">
+    if (view.extra === "look") return `<div class="steps"><button type="button" class="back" id="extra-back">← Back</button></div>
+      <h1>Look up a movie</h1>
+      <p class="how">See what it's about, who's in it and where to watch it. Then get more like it.</p>
+      <form class="search" id="look-search" role="search">
+        <input type="search" name="q" placeholder="Type a movie title" aria-label="Movie title" value="${esc(view.lookQ)}" autocomplete="off">
         <button type="submit" class="btn">Search</button>
       </form>
-      ${view.likeResults ? (view.likeResults.length ? `<div class="grid" id="like-pick">${view.likeResults.map((m) => `<button type="button" data-like="${m.id}" aria-label="More like ${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : `<p class="empty">No movies found for “${esc(view.likeQ)}”.</p>`) : ""}`;
+      ${view.lookResults ? (view.lookResults.length ? `<div class="grid">${view.lookResults.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : `<p class="empty">No movies found for “${esc(view.lookQ)}”.</p>`) : favourites()}`;
     return `<div class="door">
       <h1>What are we watching tonight?</h1>
       <p class="lead intro">Answer a few quick questions and get something you can watch tonight.</p>
@@ -336,8 +335,8 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       </div>
       <button type="button" class="textlink" id="random-movie">or just pick a movie for me</button>
       <div class="extras">
+        <button type="button" class="extra" id="open-look">Look up a movie</button>
         <button type="button" class="extra" id="open-new">New releases</button>
-        <button type="button" class="extra" id="open-like">Because you liked…</button>
         <button type="button" class="extra" id="open-world">World cinema</button>
       </div>
     </div>`;
@@ -421,13 +420,17 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     const list = view.ranked.map((id) => movies.get(id)).filter(Boolean);
     if (view.idx >= list.length) {
       if (view.more || hasMore()) return loadingScreen(`Finding more ${prefs.kind === "tv" ? "shows" : "movies"}…`);
+      if (view.liked) return `<h1>That's everything</h1>
+        <p class="lead">You've gone through every movie we found like ${esc(view.liked.title)}.</p>
+        <div class="row"><button type="button" class="btn go big" id="look-again">Look up another movie</button><button type="button" class="btn big" data-look="${view.liked.id}">Back to ${esc(view.liked.title)}</button></div>`;
       return `<h1>That's everything</h1>
         <p class="lead">You've gone through every match for this quiz. Try another mood or let me pick from everything.</p>
         <div class="row"><button type="button" class="btn go big" id="again">Change answers</button><button type="button" class="btn red big" id="random">Just pick for me</button></div>`;
     }
+    const back = view.liked ? `<div class="steps"><button type="button" class="back" data-look="${view.liked.id}">← Back to ${esc(view.liked.title)}</button></div>${view.liked.elsewhere ? `<p class="lead">Nothing like it is on your services, so these are ones you can watch elsewhere.</p>` : ""}` : "";
     if (prefs.mode === "group") {
       const three = list.slice(view.idx, view.idx + 3);
-      return `<h1>Three to vote on</h1>
+      return `${back}<h1>Three to vote on</h1>
         <p class="lead">Pass the phone around, then tap the winner.</p>
         <div class="group">${three.map((m) => `<div class="card">${poster(m)}<div><b>${esc(m.title)}</b></div><div class="meta">${notMine(m)}${facts(m)}${tags(m)}</div><button type="button" class="btn go" data-pick="${m.id}">We pick this one</button><button type="button" class="btn" data-seen="${m.id}">Seen it</button></div>`).join("")}</div>
         <div class="row"><button type="button" class="btn big" id="next3">None of these, show 3 more</button><button type="button" class="btn red big" id="random">Just pick for us</button></div>`;
@@ -435,8 +438,8 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     const m = list[view.idx];
     const alts = list.slice(view.idx + 1, view.idx + 6);
     const saved = prefs.watch.includes(m.id);
-    const why = reason(m, { ...prefs, liked: view.liked });
-    return `
+    const why = reason(m, { ...prefs, liked: view.liked?.title });
+    return `${back}
       <div class="stage">
         ${poster(m, "<em>Staff pick</em>")}
         <div>
@@ -457,6 +460,38 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
           </div>
           ${links(m)}
           ${alts.length ? `<h2>Also on the shelf</h2><div class="alts">${alts.map((a, i) => spine(a, a.id)).join("")}</div>` : ""}
+        </div>
+      </div>`;
+  }
+
+  // Everything about one movie you looked up, and a way to find more like it.
+  function lookupScreen() {
+    const m = movies.get(view.lookup);
+    if (!m) return loadingScreen("Getting the details…");
+    const saved = prefs.watch.includes(m.id), seen = prefs.seen.includes(m.id);
+    const critics = [["Rotten Tomatoes", m.critics?.rt, "%"], ["Metacritic", m.critics?.mc, "/100"]]
+      .filter(([, n]) => n != null).map(([name, n, unit]) => `<span class="tag">${name} ${n}${unit}</span>`).join("");
+    const people = [["Directed by", m.directors], ["Starring", m.cast]]
+      .filter(([, names]) => names?.length).map(([label, names]) => `<p class="people"><b>${label}</b> ${esc(names.join(", "))}</p>`).join("");
+    const where = providers(m) + store(m);
+    return `<div class="steps"><button type="button" class="back" id="look-back">← Back to search</button></div>
+      <div class="stage">
+        ${poster(m)}
+        <div>
+          <h1>${esc(m.title)}</h1>
+          <div class="meta">${notMine(m)}${facts(m)}${tags(m)}${critics}</div>
+          ${bestPlace(m) ? watchButton(m, "pick") : ""}
+          <div class="row"><button type="button" class="btn ${bestPlace(m) ? "" : "go "}big" data-like="${m.id}">Show me movies like this</button></div>
+          ${m.overview ? `<h2>What it's about</h2><p class="overview">${esc(m.overview)}</p>` : ""}
+          ${people}
+          <h2>Where to watch</h2>
+          ${where || `<p class="why">We couldn't find it streaming, to rent or to buy in the US right now.</p>`}
+          ${links(m)}
+          <div class="row">
+            <button type="button" class="btn" data-save="${m.id}">${saved ? "On your watchlist" : "Save for later"}</button>
+            <button type="button" class="btn" data-seen="${m.id}"${seen ? " disabled" : ""}>${seen ? "You've seen it" : "Seen it"}</button>
+          </div>
+          ${reviews(m)}
         </div>
       </div>`;
   }
@@ -485,7 +520,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
 
   // ---------- Letterboxd ----------
   // Films from Letterboxd go on the seen-it list (and off the watchlist); ratings are kept
-  // so your favourites can feed "Because you liked".
+  // so your favourites can feed "Look up a movie".
   function applyFilms(films) {
     let added = 0;
     const seen = new Set(prefs.seen);
@@ -578,7 +613,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       <h2>Letterboxd</h2>
       ${lb?.user ? `<p class="how">Connected as ${esc(lb.user)}. Films you log there are marked as seen here.</p>
         <div class="row"><button type="button" class="btn" id="lb-sync">Check for new films</button><button type="button" class="btn" id="lb-off">Disconnect</button></div>`
-      : `<p class="how">Type your Letterboxd username. Films you've logged stop coming up as picks, and your favourites show up in Because you liked.</p>
+      : `<p class="how">Type your Letterboxd username. Films you've logged stop coming up as picks, and your favourites show up in Look up a movie.</p>
         <form class="search" id="lb-form"><input name="user" placeholder="Letterboxd username" aria-label="Letterboxd username" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(lb?.user || "")}"><button type="submit" class="btn go">Connect</button></form>`}
       ${status}
       <details class="lb-import"${lb?.imported ? "" : ""}>
@@ -586,7 +621,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
         <p>Your username only shows your latest 50 or so films. For everything: on letterboxd.com go to Settings, then Data, then Export your data. Unzip the file and pick <b>watched.csv</b> and <b>ratings.csv</b> here.</p>
         <label class="btn file">Choose files<input type="file" id="lb-file" accept=".csv,text/csv" multiple></label>
       </details>
-      ${rated ? `<p class="hint">${rated} of your Letterboxd ratings are saved for Because you liked.</p>` : ""}
+      ${rated ? `<p class="hint">${rated} of your Letterboxd ratings are saved for Look up a movie.</p>` : ""}
     </section>`;
   }
 
@@ -642,6 +677,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       s === "services" ? setupScreen(false) :
       s === "results" ? resultsScreen() :
       s === "chosen" ? chosenScreen() :
+      s === "lookup" ? lookupScreen() :
       s === "lists" ? listsScreen() : quizScreen();
     const active = s === "lists" ? "nav-lists" : s === "services" || s === "setup" ? "nav-services" : "nav-quiz";
     for (const b of document.querySelectorAll("nav button")) b.id === active ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
@@ -698,21 +734,38 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       topUp();
     });
   }
+  function lookUp(id) {
+    prefs.kind = "movie"; // lookup is movies only, so what follows it is too
+    save();
+    busy("Getting the details…", async () => {
+      await getMovie(id);
+      view.lookup = id;
+      view.screen = "lookup";
+    });
+  }
+  // Movies like one you looked up. Moods, genres, decades, languages and runtime from an
+  // earlier quiz don't apply here: the movie itself says what you're after.
+  // Kids mode still does, unless the movie you looked up isn't for kids in the first place.
   function likeFlow(id) {
-    const source = view.likeResults?.find((m) => m.id === id) || prefs.saved[id];
-    busy(`Finding movies like ${source?.title || "that one"}…`, async () => {
-      const query = { ...quizQuery(), id };
+    const name = lookup(id)?.title || "that one";
+    busy(`Finding movies like ${name}…`, async () => {
+      const source = await getMovie(id);
+      const grownUp = (source.cert && !["G", "PG"].includes(source.cert)) || (source.genreIds || []).includes(27);
+      const query = { id, services: prefs.services.join(","), kids: prefs.kids && !grownUp ? "1" : "0", anywhere: prefs.anywhere ? "1" : "0" };
+      const similar = async (q) => rank((await api("like", q)).movies, prefs, () => 0);
+      let found = await similar(query);
+      let elsewhere = false;
+      if (!found.length && !prefs.anywhere) {
+        found = await similar({ ...query, anywhere: "1" });
+        elsewhere = true;
+      }
+      if (!found.length) return toast(`We couldn't find anything like ${source.title} that you haven't seen.`);
       startQueue(query);
-      const data = await api("like", query);
-      for (const m of data.movies) movies.set(m.id, m);
-      view.liked = source?.title || null;
+      for (const m of found) movies.set(m.id, m);
+      view.liked = { id, title: source.title, elsewhere };
       view.pages = [1];
       view.totalPages = 1;
-      view.ranked = rank(data.movies, prefs, () => 0).map((m) => m.id);
-      if (!view.ranked.length) {
-        view.screen = "quiz";
-        return toast(`Nothing like it fits tonight${prefs.anywhere ? "" : ". Try turning on rent or buy"}.`);
-      }
+      view.ranked = found.map((m) => m.id);
       view.screen = "results";
     });
   }
@@ -763,7 +816,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     if (b.dataset.kind) { prefs.kind = b.dataset.kind; save(); return step(1); }
     if (b.id === "lb-sync") return syncLetterboxd(prefs.letterboxd.user);
     if (b.id === "lb-off") { prefs.letterboxd = null; save(); render(); return toast("Disconnected. Your seen-it list stays as it is."); }
-    if (b.id === "open-new" || b.id === "open-like") { view.extra = b.id === "open-new" ? "new" : "like"; render(); return window.scrollTo({ top: 0 }); }
+    if (b.id === "open-new" || b.id === "open-look") { view.extra = b.id === "open-new" ? "new" : "look"; render(); return window.scrollTo({ top: 0 }); }
     if (b.id === "extra-back") { view.extra = null; return render(); }
     if (b.id === "open-world") {
       // The whole quiz, with foreign languages already picked (you can change them in aisle 5).
@@ -783,6 +836,8 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       save();
       return render();
     }
+    if (b.id === "look-back" || b.id === "look-again") { view.step = 0; view.extra = "look"; return go("quiz"); }
+    if (b.dataset.look) return lookUp(+b.dataset.look);
     if (b.dataset.like) return likeFlow(+b.dataset.like);
     if (b.dataset.new) return newFlow(+b.dataset.new);
     if (group === "bulk") {
@@ -800,7 +855,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     if (b.id === "random") return random();
     if (b.id === "random-movie") { prefs.kind = "movie"; save(); return random("movie"); }
     if (b.id === "again") { view.step = 1; return go("quiz"); }
-    if (b.id === "next") { passOn(view.ranked[view.idx]); view.idx++; render(); return topUp(); }
+    if (b.id === "next") { passOn(view.ranked[view.idx]); view.idx++; render(); window.scrollTo({ top: 0 }); return topUp(); }
     if (b.id === "next3") { view.ranked.slice(view.idx, view.idx + 3).forEach(passOn); view.idx += 3; render(); window.scrollTo({ top: 0 }); return topUp(); }
     if (b.dataset.jump) {
       // Put the tapped tape on top, found by its id so the order on screen
@@ -822,6 +877,8 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       view.ranked = view.ranked.filter((x) => x !== sid);
       save();
       render();
+      // One pick at a time: the next movie is showing now, so start at its top.
+      if (view.screen === "results" && prefs.mode !== "group") window.scrollTo({ top: 0 });
       topUp();
       return toast(`${nameOf(sid)} won't come up again`, () => {
         Object.assign(prefs, { seen: before.seen, watch: before.watch });
@@ -873,17 +930,17 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       if (user) syncLetterboxd(user);
       return;
     }
-    if (e.target.id === "like-search") {
+    if (e.target.id === "look-search") {
       e.preventDefault();
       const text = new FormData(e.target).get("q").trim();
-      view.likeQ = text;
-      if (!text) { view.likeResults = null; return render(); }
+      view.lookQ = text;
+      if (!text) { view.lookResults = null; return render(); }
       try {
         const data = await api("search", { q: text });
-        if (view.likeQ !== text) return;
-        view.likeResults = data.movies.slice(0, 6);
+        if (view.lookQ !== text) return;
+        view.lookResults = data.movies;
       } catch {
-        view.likeResults = [];
+        view.lookResults = [];
         toast("Search didn't work. Try again.");
       }
       if (view.screen === "quiz") render();

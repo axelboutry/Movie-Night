@@ -246,7 +246,7 @@ export function shuffle(list, rand = Math.random) {
 // A short line on why this movie came up.
 export function reason(m, prefs) {
   const bits = [];
-  if (prefs.liked) bits.push(`because you liked ${prefs.liked}`);
+  if (prefs.liked) bits.push(`similar to ${prefs.liked}`);
   else {
     const what = describeMoods(prefs);
     if (what) bits.push(what.toLowerCase());
