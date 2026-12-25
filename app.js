@@ -9,15 +9,18 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
 
   // saved: a small card (title, year, poster) for every movie on your lists, so lists show without a lookup.
   const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], langs: [], passed: [], saved: {}, mode: "solo", kind: "movie", kids: false, anywhere: false, moods: [], themes: [], match: "any", rmin: RUNTIME.min, rmax: RUNTIME.max, letterboxd: null, ratings: {}, swiped: [] };
+  // The answers for one search. Every new search from the front page starts without them;
+  // your services, lists and ratings stay.
+  const BLANK = { mode: "solo", kids: false, anywhere: false, moods: [], themes: [], match: "any", skip: [], decades: [], langs: [], rmin: RUNTIME.min, rmax: RUNTIME.max };
   let prefs = { ...DEFAULT_PREFS };
   let view = {
     screen: "quiz", tab: "watch", ranked: [], idx: 0, chosen: null,
     query: null, pages: [], totalPages: 0, more: false, loading: "", error: null,
     searchQ: "", searchResults: null, popular: null,
-    liked: null, lookup: null, person: null, trail: [], lookQ: "", lookResults: null, lookPeople: [], wall: null, step: 0, extra: null,
+    liked: null, lookup: null, person: null, role: "actor", trail: [], lookQ: "", lookResults: null, lookPeople: [], wall: null, step: 0, extra: null,
   };
   const movies = new Map(); // id -> full details from /api/movies or /api/movie
-  const people = new Map(); // id + services -> an actor and their movies, from /api/person
+  const people = new Map(); // id + services -> an actor or director and their movies, from /api/person
   const counts = new Map(); // quiz query -> number of matches
   let toastTimer = null;
 
@@ -313,13 +316,13 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     return `<p class="how">Your favourites on Letterboxd. Tap one:</p>
       <div class="wall-shelf favs">${top.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}">${poster(m)}<small>${esc(m.title)}</small></button>`).join("")}</div>`;
   }
-  // Movies and actors that match the lookup. Actors go first only when you typed their name:
+  // Movies and people that match the lookup. People go first only when you typed their name:
   // "Scream" also matches actors by nickname, and there the movie is what you're after.
   const plain = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   function lookResultsHtml() {
     const words = plain(view.lookQ).split(/\s+/).filter(Boolean);
     const named = view.lookPeople.some((p) => words.every((w) => plain(p.name).split(/[\s-]+/).includes(w)));
-    const actors = view.lookPeople.length ? `<h2>Actors</h2><div class="actors">${view.lookPeople.map((p) => `<button type="button" class="actor" data-person="${p.id}">${face(p)}<span>${esc(p.name)}<small>See their movies</small></span></button>`).join("")}</div>` : "";
+    const actors = view.lookPeople.length ? `<h2>${view.lookPeople.every((p) => p.role === "director") ? "Directors" : view.lookPeople.some((p) => p.role === "director") ? "Actors and directors" : "Actors"}</h2><div class="actors">${view.lookPeople.map((p) => `<button type="button" class="actor" data-person="${p.id}" data-role="${p.role}">${face(p)}<span>${esc(p.name)}<small>${p.role === "director" ? "Director" : "Actor"} · see their movies</small></span></button>`).join("")}</div>` : "";
     const movies = view.lookResults ? (view.lookResults.length ? `<h2>Movies</h2><div class="grid">${view.lookResults.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : view.lookPeople.length ? "" : `<p class="empty">Nothing found for “${esc(view.lookQ)}”.</p>`) : favourites();
     return named ? actors + movies : movies + actors;
   }
@@ -331,10 +334,10 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       return `<div class="steps"><button type="button" class="back" id="extra-back">← Back</button></div>${wallHtml()}`;
     }
     if (view.extra === "look") return `<div class="steps"><button type="button" class="back" id="extra-back">← Back</button></div>
-      <h1>Look up a movie or actor</h1>
-      <p class="how">Type a movie to see all about it, or an actor to see the movies they're in.</p>
+      <h1>Look up a movie, actor or director</h1>
+      <p class="how">Type a movie to see all about it, or an actor or director to see their movies.</p>
       <form class="search" id="look-search" role="search">
-        <input type="search" name="q" placeholder="Movie title or actor's name" aria-label="Movie title or actor's name" value="${esc(view.lookQ)}" autocomplete="off">
+        <input type="search" name="q" placeholder="Movie, actor or director" aria-label="Movie, actor or director" value="${esc(view.lookQ)}" autocomplete="off">
         <button type="submit" class="btn">Search</button>
       </form>
       ${lookResultsHtml()}`;
@@ -347,7 +350,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       </div>
       <button type="button" class="textlink" id="random-movie">or just pick a movie for me</button>
       <div class="extras">
-        <button type="button" class="extra" id="open-look">Look up a movie or actor</button>
+        <button type="button" class="extra" id="open-look">Look up a movie, actor or director</button>
         <button type="button" class="extra" id="open-new">New releases</button>
         <button type="button" class="extra" id="open-world">World cinema</button>
       </div>
@@ -480,22 +483,26 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
   }
 
   const face = (p) => (p.photo ? `<img class="face" src="${esc(p.photo)}" alt="" loading="lazy" onerror="this.remove()">` : "");
-  // Back goes to the movie or actor you came from, or to the search.
+  // Back goes to the movie or person you came from, or to the search.
   function trailBack() {
     const from = view.trail.at(-1);
     return `<div class="steps"><button type="button" class="back" id="look-back">← Back to ${from ? esc(from.name) : "search"}</button></div>`;
   }
-  // An actor's movies: the ones you can watch now, then the rest.
+  // An actor's or director's movies: the ones you can watch now, then the rest.
+  // Someone who does both gets a switch between the two.
   function personScreen() {
     const p = people.get(view.person);
     if (!p) return loadingScreen("Getting their movies…");
     const grid = (list) => `<div class="grid">${list.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>`;
-    const mine = p.movies.filter((m) => m.mine), rest = p.movies.filter((m) => !m.mine);
+    const director = view.role === "director" ? p.directed.length > 0 : !p.movies.length && p.directed.length > 0;
+    const list = director ? p.directed : p.movies;
+    const mine = list.filter((m) => m.mine), rest = list.filter((m) => !m.mine);
     return `${trailBack()}
       <div class="who">${face(p)}<h1>${esc(p.name)}</h1></div>
+      ${p.movies.length && p.directed.length ? `<div class="chips" id="role">${chip("director", "Movies they directed", director)}${chip("actor", "Movies they're in", !director)}</div>` : ""}
       ${mine.length ? `<h2>On your services</h2>${grid(mine)}` : ""}
       ${rest.length ? `<h2>${mine.length ? "More of their movies" : "Not on your services right now"}</h2>${grid(rest)}` : ""}
-      ${p.movies.length ? "" : `<p class="empty">We couldn't find any movies for ${esc(p.name)}.</p>`}`;
+      ${list.length ? "" : `<p class="empty">We couldn't find any movies for ${esc(p.name)}.</p>`}`;
   }
 
   // Everything about one movie you looked up, and a way to find more like it.
@@ -505,9 +512,9 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     const saved = prefs.watch.includes(m.id), seen = prefs.seen.includes(m.id);
     const critics = [["Rotten Tomatoes", m.critics?.rt, "%"], ["Metacritic", m.critics?.mc, "/100"]]
       .filter(([, n]) => n != null).map(([name, n, unit]) => `<span class="tag">${name} ${n}${unit}</span>`).join("");
-    const cast = (m.cast || []).map((name, i) => (m.castIds?.[i] ? `<button type="button" class="name" data-person="${m.castIds[i]}">${esc(name)}</button>` : esc(name)));
-    const credits = [["Directed by", (m.directors || []).map(esc)], ["Starring", cast]]
-      .filter(([, names]) => names.length).map(([label, names]) => `<p class="people"><b>${label}</b> ${names.join(", ")}</p>`).join("");
+    const names = (list, ids, role) => (list || []).map((name, i) => (ids?.[i] ? `<button type="button" class="name" data-person="${ids[i]}" data-role="${role}">${esc(name)}</button>` : esc(name)));
+    const credits = [["Directed by", names(m.directors, m.directorIds, "director")], ["Starring", names(m.cast, m.castIds, "actor")]]
+      .filter(([, who]) => who.length).map(([label, who]) => `<p class="people"><b>${label}</b> ${who.join(", ")}</p>`).join("");
     const where = providers(m) + store(m);
     return `${trailBack()}
       <div class="stage">
@@ -544,7 +551,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
           ${onMine(m) ? providers(m) : store(m) || providers(m) || `<p class="why">We couldn't find it streaming, to rent or to buy in the US right now. Check the link below.</p>`}
           <p class="why">It's on your seen-it list now, so it won't come up again.</p>
           ${links(m)}
-          <div class="row"><button type="button" class="btn" id="unseen">Didn't watch it after all</button><button type="button" class="btn go" id="again">Pick another</button></div>
+          <div class="row"><button type="button" class="btn" id="unseen">Didn't watch it after all</button><button type="button" class="btn go" id="another">Pick another</button></div>
         </div>
       </div>`;
   }
@@ -755,7 +762,14 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     view.more = false;
   }
   function find() { shuffleFrom(quizQuery(), `Finding your ${prefs.kind === "tv" ? "show" : "movie"}…`); }
-  function random(kind = prefs.kind) { shuffleFrom(quizQuery({ ...prefs, kind, moods: [], themes: [] }), "Picking something for you…"); }
+  function startFresh(kind = "movie") { Object.assign(prefs, BLANK, { kind }); save(); }
+  // A surprise drops what you asked for, but not who's watching.
+  function random() {
+    const { mode, kids, anywhere } = prefs;
+    Object.assign(prefs, BLANK, { mode, kids, anywhere });
+    save();
+    shuffleFrom(quizQuery(), "Picking something for you…");
+  }
   function shuffleFrom(query, msg) {
     busy(msg, async () => {
       startQueue(query);
@@ -770,14 +784,14 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       topUp();
     });
   }
-  // Remembers the way back when you hop from a movie to an actor to another movie.
+  // Remembers the way back when you hop from a movie to a person to another movie.
   // Coming back from the similar movies isn't a hop, so it leaves the trail alone.
   function leaveTrail() {
     if (view.screen === "quiz") view.trail = [];
     else if (view.screen === "lookup") view.trail.push({ screen: "lookup", id: view.lookup, name: movies.get(view.lookup).title });
-    else if (view.screen === "person") view.trail.push({ screen: "person", id: view.person, name: people.get(view.person).name });
+    else if (view.screen === "person") view.trail.push({ screen: "person", id: view.person, role: view.role, name: people.get(view.person).name });
   }
-  function openPerson(id) {
+  function openPerson(id, role) {
     prefs.kind = "movie";
     save();
     busy("Getting their movies…", async () => {
@@ -786,6 +800,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       if (!people.has(key)) people.set(key, await api("person", { id, services }));
       leaveTrail();
       view.person = key;
+      view.role = role;
       view.screen = "person";
     });
   }
@@ -799,19 +814,16 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       view.screen = "lookup";
     });
   }
-  // Movies like one you looked up. Moods, genres, decades, languages and runtime from an
-  // earlier quiz don't apply here: the movie itself says what you're after.
-  // Kids mode still does, unless the movie you looked up isn't for kids in the first place.
+  // Movies like one you looked up: on your services first, else anywhere you can watch them.
   function likeFlow(id) {
     const name = lookup(id)?.title || "that one";
     busy(`Finding movies like ${name}…`, async () => {
       const source = await getMovie(id);
-      const grownUp = (source.cert && !["G", "PG"].includes(source.cert)) || (source.genreIds || []).includes(27);
-      const query = { id, services: prefs.services.join(","), kids: prefs.kids && !grownUp ? "1" : "0", anywhere: prefs.anywhere ? "1" : "0" };
+      const query = { id, services: prefs.services.join(","), kids: "0", anywhere: "0" };
       const similar = async (q) => rank((await api("like", q)).movies, prefs, () => 0);
       let found = await similar(query);
       let elsewhere = false;
-      if (!found.length && !prefs.anywhere) {
+      if (!found.length) {
         found = await similar({ ...query, anywhere: "1" });
         elsewhere = true;
       }
@@ -895,14 +907,15 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     if (b.dataset.skip) { prefs.skip = toggleIn(prefs.skip, b.dataset.skip); save(); return keepScroll(render); }
     if (group === "match") { prefs.match = id; save(); return keepScroll(render); }
     if (b.id === "picks-clear") { prefs.moods = []; prefs.themes = []; prefs.skip = []; prefs.match = "any"; save(); return keepScroll(render); }
-    if (b.dataset.kind) { prefs.kind = b.dataset.kind; save(); return step(1); }
+    if (b.dataset.kind) { startFresh(b.dataset.kind); return step(1); }
     if (b.id === "lb-sync") return syncLetterboxd(prefs.letterboxd.user);
     if (b.id === "lb-off") { prefs.letterboxd = null; save(); render(); return toast("Disconnected. Your seen-it list stays as it is."); }
-    if (b.id === "open-new" || b.id === "open-look") { view.extra = b.id === "open-new" ? "new" : "look"; render(); return window.scrollTo({ top: 0 }); }
+    if (b.id === "open-new" || b.id === "open-look") { startFresh(); view.extra = b.id === "open-new" ? "new" : "look"; render(); return window.scrollTo({ top: 0 }); }
     if (b.id === "extra-back") { view.extra = null; return render(); }
     if (b.id === "open-world") {
       // The whole quiz, with foreign languages already picked (you can change them in aisle 5).
-      if (!prefs.langs.length || prefs.langs.includes("en")) prefs.langs = [...FOREIGN];
+      startFresh();
+      prefs.langs = [...FOREIGN];
       save();
       step(1);
       return toast("World cinema: every foreign language is picked. You can change it on the language question.");
@@ -921,9 +934,11 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     if (b.id === "look-back" && view.trail.length) {
       const to = view.trail.pop();
       view[to.screen] = to.id;
+      if (to.role) view.role = to.role;
       return go(to.screen);
     }
-    if (b.dataset.person) return openPerson(+b.dataset.person);
+    if (b.dataset.person) return openPerson(+b.dataset.person, b.dataset.role);
+    if (group === "role") { view.role = id; return render(); }
     if (b.id === "look-back" || b.id === "look-again") { view.step = 0; view.extra = "look"; return go("quiz"); }
     if (b.dataset.look) return lookUp(+b.dataset.look);
     if (b.dataset.like) return likeFlow(+b.dataset.like);
@@ -941,7 +956,8 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     }
     if (b.id === "find") return find();
     if (b.id === "random") return random();
-    if (b.id === "random-movie") { prefs.kind = "movie"; save(); return random("movie"); }
+    if (b.id === "random-movie") { startFresh(); return random(); }
+    if (b.id === "another") { view.step = 0; view.extra = null; return go("quiz"); }
     if (b.id === "again") { view.step = 1; return go("quiz"); }
     if (b.id === "next") return nextPick();
     if (b.id === "next3") { view.ranked.slice(view.idx, view.idx + 3).forEach(passOn); view.idx += 3; render(); window.scrollTo({ top: 0 }); return topUp(); }
@@ -993,7 +1009,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       render();
       return toast(`Removed ${snap?.title || "it"}`, () => { prefs[key] = before; if (snap) prefs.saved[rid] = snap; save(); render(); });
     }
-    if (b.id === "unseen") { prefs.seen = prefs.seen.filter((x) => x !== view.chosen); forget(view.chosen); save(); return go("quiz"); }
+    if (b.id === "unseen") { prefs.seen = prefs.seen.filter((x) => x !== view.chosen); forget(view.chosen); save(); view.step = 0; view.extra = null; return go("quiz"); }
   });
   // Swipe the pick: left for the next one, right to save it. Touch only, one pick at a time.
   // Sideways drags that start on the tape shelf scroll the shelf, and ones from the very
@@ -1083,7 +1099,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       view.lookQ = text;
       if (!text) { view.lookResults = null; view.lookPeople = []; return render(); }
       try {
-        // A hiccup in the actor search shouldn't hide the movies.
+        // A hiccup in the people search shouldn't hide the movies.
         const [data, who] = await Promise.all([api("search", { q: text }), api("people", { q: text }).catch(() => ({ people: [] }))]);
         if (view.lookQ !== text) return;
         view.lookResults = data.movies;
