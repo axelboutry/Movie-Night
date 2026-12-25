@@ -191,6 +191,18 @@ p.lead{color:var(--dim);margin:0 0 8px;max-width:60ch}
 .tag{font:400 19px/1 "VT323",ui-monospace,monospace;padding:4px 9px;border-radius:4px;background:var(--bg2);color:#9fe8ff;border:1px solid #ffffff1a}
 .tag.off{background:var(--red);color:#fff;border-color:var(--red)}
 .why{color:var(--dim);margin:0 0 6px}
+.name{background:none;border:0;padding:4px 0;color:var(--sign);font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.actors{display:grid;gap:10px;margin:0 0 16px}
+.actor{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:10px;border:2px solid var(--line);background:var(--panel);font-weight:800;font-size:17px;text-align:left;cursor:pointer}
+.actor small{display:block;font-size:13px;font-weight:600;color:var(--dim)}
+.face{width:52px;height:52px;border-radius:50%;object-fit:cover;flex:none;background:var(--line)}
+.who{display:flex;align-items:center;gap:14px}
+/* Swiping a pick: up and down still scrolls, sideways is ours */
+.stage{touch-action:pan-y}
+.swipe-tip{display:none;margin:0;text-align:center;font-size:14px;color:var(--dim)}
+@media(pointer:coarse){.swipe-tip{display:block}}
+.stamp{position:fixed;top:40%;left:50%;z-index:8;transform:translate(-50%,-50%) rotate(-8deg);padding:12px 22px;border-radius:10px;border:4px solid;font:400 32px/1 "Bungee",Impact,sans-serif;text-transform:uppercase;background:var(--bg2);opacity:.6;pointer-events:none}
+.stamp.no{color:#ffb3b8}.stamp.yes{color:var(--sign)}.stamp.set{opacity:1}
 .people{margin:0 0 6px;max-width:60ch}
 .overview{margin:4px 0 12px;max-width:60ch}
 .providers{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}

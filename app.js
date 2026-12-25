@@ -8,15 +8,16 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // saved: a small card (title, year, poster) for every movie on your lists, so lists show without a lookup.
-  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], langs: [], passed: [], saved: {}, mode: "solo", kind: "movie", kids: false, anywhere: false, moods: [], themes: [], match: "any", rmin: RUNTIME.min, rmax: RUNTIME.max, letterboxd: null, ratings: {} };
+  const DEFAULT_PREFS = { services: [], seen: [], watch: [], skip: [], decades: [], langs: [], passed: [], saved: {}, mode: "solo", kind: "movie", kids: false, anywhere: false, moods: [], themes: [], match: "any", rmin: RUNTIME.min, rmax: RUNTIME.max, letterboxd: null, ratings: {}, swiped: false };
   let prefs = { ...DEFAULT_PREFS };
   let view = {
     screen: "quiz", tab: "watch", ranked: [], idx: 0, chosen: null,
     query: null, pages: [], totalPages: 0, more: false, loading: "", error: null,
     searchQ: "", searchResults: null, popular: null,
-    liked: null, lookup: null, lookQ: "", lookResults: null, wall: null, step: 0, extra: null,
+    liked: null, lookup: null, person: null, trail: [], lookQ: "", lookResults: null, lookPeople: [], wall: null, step: 0, extra: null,
   };
   const movies = new Map(); // id -> full details from /api/movies or /api/movie
+  const people = new Map(); // id + services -> an actor and their movies, from /api/person
   const counts = new Map(); // quiz query -> number of matches
   let toastTimer = null;
 
@@ -319,13 +320,14 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       return `<div class="steps"><button type="button" class="back" id="extra-back">← Back</button></div>${wallHtml()}`;
     }
     if (view.extra === "look") return `<div class="steps"><button type="button" class="back" id="extra-back">← Back</button></div>
-      <h1>Look up a movie</h1>
-      <p class="how">See what it's about, who's in it and where to watch it. Then get more like it.</p>
+      <h1>Look up a movie or actor</h1>
+      <p class="how">Type a movie or an actor.</p>
       <form class="search" id="look-search" role="search">
-        <input type="search" name="q" placeholder="Type a movie title" aria-label="Movie title" value="${esc(view.lookQ)}" autocomplete="off">
+        <input type="search" name="q" placeholder="A movie or an actor" aria-label="A movie or an actor" value="${esc(view.lookQ)}" autocomplete="off">
         <button type="submit" class="btn">Search</button>
       </form>
-      ${view.lookResults ? (view.lookResults.length ? `<div class="grid">${view.lookResults.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : `<p class="empty">No movies found for “${esc(view.lookQ)}”.</p>`) : favourites()}`;
+      ${view.lookPeople.length ? `<div class="actors">${view.lookPeople.map((p) => `<button type="button" class="actor" data-person="${p.id}">${face(p)}<span>${esc(p.name)}<small>See their movies</small></span></button>`).join("")}</div>` : ""}
+      ${view.lookResults ? (view.lookResults.length ? `<div class="grid">${view.lookResults.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : view.lookPeople.length ? "" : `<p class="empty">Nothing found for “${esc(view.lookQ)}”.</p>`) : favourites()}`;
     return `<div class="door">
       <h1>What are we watching tonight?</h1>
       <p class="lead intro">Answer a few quick questions and get something you can watch tonight.</p>
@@ -335,7 +337,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       </div>
       <button type="button" class="textlink" id="random-movie">or just pick a movie for me</button>
       <div class="extras">
-        <button type="button" class="extra" id="open-look">Look up a movie</button>
+        <button type="button" class="extra" id="open-look">Look up a movie or actor</button>
         <button type="button" class="extra" id="open-new">New releases</button>
         <button type="button" class="extra" id="open-world">World cinema</button>
       </div>
@@ -443,6 +445,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       <div class="stage">
         ${poster(m, "<em>Staff pick</em>")}
         <div>
+          ${prefs.swiped ? "" : `<p class="swipe-tip">← Next · swipe · Save →</p>`}
           <h1>${esc(m.title)}</h1>
           <div class="meta">${notMine(m)}${facts(m)}${tags(m)}</div>
           ${watchButton(m, "pick")}
@@ -464,6 +467,25 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       </div>`;
   }
 
+  const face = (p) => (p.photo ? `<img class="face" src="${esc(p.photo)}" alt="" loading="lazy" onerror="this.remove()">` : "");
+  // Back goes to the movie or actor you came from, or to the search.
+  function trailBack() {
+    const from = view.trail.at(-1);
+    return `<div class="steps"><button type="button" class="back" id="look-back">← Back to ${from ? esc(from.name) : "search"}</button></div>`;
+  }
+  // An actor's movies: the ones you can watch now, then the rest.
+  function personScreen() {
+    const p = people.get(view.person);
+    if (!p) return loadingScreen("Getting their movies…");
+    const grid = (list) => `<div class="grid">${list.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>`;
+    const mine = p.movies.filter((m) => m.mine), rest = p.movies.filter((m) => !m.mine);
+    return `${trailBack()}
+      <div class="who">${face(p)}<h1>${esc(p.name)}</h1></div>
+      ${mine.length ? `<h2>On your services</h2>${grid(mine)}` : ""}
+      ${rest.length ? `<h2>${mine.length ? "More of their movies" : "Not on your services right now"}</h2>${grid(rest)}` : ""}
+      ${p.movies.length ? "" : `<p class="empty">We couldn't find any movies for ${esc(p.name)}.</p>`}`;
+  }
+
   // Everything about one movie you looked up, and a way to find more like it.
   function lookupScreen() {
     const m = movies.get(view.lookup);
@@ -471,10 +493,11 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     const saved = prefs.watch.includes(m.id), seen = prefs.seen.includes(m.id);
     const critics = [["Rotten Tomatoes", m.critics?.rt, "%"], ["Metacritic", m.critics?.mc, "/100"]]
       .filter(([, n]) => n != null).map(([name, n, unit]) => `<span class="tag">${name} ${n}${unit}</span>`).join("");
-    const people = [["Directed by", m.directors], ["Starring", m.cast]]
-      .filter(([, names]) => names?.length).map(([label, names]) => `<p class="people"><b>${label}</b> ${esc(names.join(", "))}</p>`).join("");
+    const cast = (m.cast || []).map((name, i) => (m.castIds?.[i] ? `<button type="button" class="name" data-person="${m.castIds[i]}">${esc(name)}</button>` : esc(name)));
+    const credits = [["Directed by", (m.directors || []).map(esc)], ["Starring", cast]]
+      .filter(([, names]) => names.length).map(([label, names]) => `<p class="people"><b>${label}</b> ${names.join(", ")}</p>`).join("");
     const where = providers(m) + store(m);
-    return `<div class="steps"><button type="button" class="back" id="look-back">← Back to search</button></div>
+    return `${trailBack()}
       <div class="stage">
         ${poster(m)}
         <div>
@@ -483,7 +506,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
           ${bestPlace(m) ? watchButton(m, "pick") : ""}
           <div class="row"><button type="button" class="btn ${bestPlace(m) ? "" : "go "}big" data-like="${m.id}">Show me movies like this</button></div>
           ${m.overview ? `<h2>What it's about</h2><p class="overview">${esc(m.overview)}</p>` : ""}
-          ${people}
+          ${credits}
           <h2>Where to watch</h2>
           ${where || `<p class="why">We couldn't find it streaming, to rent or to buy in the US right now.</p>`}
           ${links(m)}
@@ -678,6 +701,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       s === "results" ? resultsScreen() :
       s === "chosen" ? chosenScreen() :
       s === "lookup" ? lookupScreen() :
+      s === "person" ? personScreen() :
       s === "lists" ? listsScreen() : quizScreen();
     const active = s === "lists" ? "nav-lists" : s === "services" || s === "setup" ? "nav-services" : "nav-quiz";
     for (const b of document.querySelectorAll("nav button")) b.id === active ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
@@ -734,11 +758,31 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       topUp();
     });
   }
+  // Remembers the way back when you hop from a movie to an actor to another movie.
+  // Coming back from the similar movies isn't a hop, so it leaves the trail alone.
+  function leaveTrail() {
+    if (view.screen === "quiz") view.trail = [];
+    else if (view.screen === "lookup") view.trail.push({ screen: "lookup", id: view.lookup, name: movies.get(view.lookup).title });
+    else if (view.screen === "person") view.trail.push({ screen: "person", id: view.person, name: people.get(view.person).name });
+  }
+  function openPerson(id) {
+    prefs.kind = "movie";
+    save();
+    busy("Getting their movies…", async () => {
+      const services = prefs.services.join(",");
+      const key = `${id}|${services}`;
+      if (!people.has(key)) people.set(key, await api("person", { id, services }));
+      leaveTrail();
+      view.person = key;
+      view.screen = "person";
+    });
+  }
   function lookUp(id) {
     prefs.kind = "movie"; // lookup is movies only, so what follows it is too
     save();
     busy("Getting the details…", async () => {
       await getMovie(id);
+      leaveTrail();
       view.lookup = id;
       view.screen = "lookup";
     });
@@ -785,6 +829,32 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     if (!id) return;
     prefs.passed = [...prefs.passed.filter((x) => x !== id), id].slice(-300);
     save();
+  }
+  function nextPick() {
+    passOn(view.ranked[view.idx]);
+    view.idx++;
+    render();
+    window.scrollTo({ top: 0 });
+    topUp();
+  }
+  // Swiping right: onto the watchlist, then on to the next one.
+  function saveAndNext() {
+    const id = view.ranked[view.idx];
+    const before = { watch: prefs.watch, ranked: view.ranked, idx: view.idx };
+    remember(lookup(id));
+    if (!prefs.watch.includes(id)) prefs.watch = [...prefs.watch, id];
+    save();
+    view.idx++;
+    render();
+    window.scrollTo({ top: 0 });
+    topUp();
+    toast(`${nameOf(id)} is on your watchlist`, () => {
+      prefs.watch = before.watch;
+      forget(id);
+      save();
+      if (view.ranked[before.idx] === id) view.idx = before.idx;
+      render();
+    });
   }
   // Redraws without jumping back to the top of the page.
   function keepScroll(fn) { const y = window.scrollY; fn(); window.scrollTo({ top: y }); }
@@ -836,6 +906,12 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       save();
       return render();
     }
+    if (b.id === "look-back" && view.trail.length) {
+      const to = view.trail.pop();
+      view[to.screen] = to.id;
+      return go(to.screen);
+    }
+    if (b.dataset.person) return openPerson(+b.dataset.person);
     if (b.id === "look-back" || b.id === "look-again") { view.step = 0; view.extra = "look"; return go("quiz"); }
     if (b.dataset.look) return lookUp(+b.dataset.look);
     if (b.dataset.like) return likeFlow(+b.dataset.like);
@@ -855,7 +931,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     if (b.id === "random") return random();
     if (b.id === "random-movie") { prefs.kind = "movie"; save(); return random("movie"); }
     if (b.id === "again") { view.step = 1; return go("quiz"); }
-    if (b.id === "next") { passOn(view.ranked[view.idx]); view.idx++; render(); window.scrollTo({ top: 0 }); return topUp(); }
+    if (b.id === "next") return nextPick();
     if (b.id === "next3") { view.ranked.slice(view.idx, view.idx + 3).forEach(passOn); view.idx += 3; render(); window.scrollTo({ top: 0 }); return topUp(); }
     if (b.dataset.jump) {
       // Put the tapped tape on top, found by its id so the order on screen
@@ -907,6 +983,64 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     }
     if (b.id === "unseen") { prefs.seen = prefs.seen.filter((x) => x !== view.chosen); forget(view.chosen); save(); return go("quiz"); }
   });
+  // Swipe the pick: left for the next one, right to save it. Touch only, one pick at a time.
+  // Sideways drags that start on the tape shelf scroll the shelf, and ones from the very
+  // edge of the screen are left to the phone's own back gesture.
+  const EDGE = 24, FAR = 90;
+  let swipe = null, swallowClick = false;
+  function endSwipe() {
+    document.querySelector(".stamp")?.remove();
+    if (swipe) Object.assign(swipe.stage.style, { transform: "", opacity: "" });
+    swipe = null;
+  }
+  app.addEventListener("pointerdown", (e) => {
+    swallowClick = false;
+    if (swipe) { if (!swipe.done) endSwipe(); return; } // a second finger calls it off
+    const stage = e.target.closest(".stage");
+    if (!stage || e.pointerType !== "touch" || view.screen !== "results" || e.target.closest(".alts")) return;
+    if (e.clientX < EDGE || e.clientX > window.innerWidth - EDGE) return;
+    swipe = { id: e.pointerId, stage, x: e.clientX, y: e.clientY, dx: 0, on: false, done: false };
+  });
+  app.addEventListener("pointermove", (e) => {
+    if (!swipe || swipe.done || e.pointerId !== swipe.id) return;
+    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    if (!swipe.on) {
+      if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      swipe.on = true;
+    }
+    swipe.dx = dx;
+    swipe.stage.style.transform = `translateX(${dx}px)`;
+    swipe.stage.style.opacity = 1 - Math.min(Math.abs(dx) / 500, 0.5);
+    let stamp = document.querySelector(".stamp");
+    if (!stamp) { stamp = document.createElement("div"); stamp.setAttribute("aria-hidden", "true"); document.body.append(stamp); }
+    stamp.className = `stamp ${dx < 0 ? "no" : "yes"}${Math.abs(dx) >= FAR ? " set" : ""}`;
+    stamp.textContent = dx < 0 ? "Next" : "Save";
+  });
+  app.addEventListener("pointerup", (e) => {
+    if (!swipe || swipe.done || e.pointerId !== swipe.id) return;
+    if (!swipe.on) return endSwipe();
+    swallowClick = true;
+    if (Math.abs(swipe.dx) < FAR) return endSwipe();
+    const { stage, dx } = swipe;
+    swipe.done = true;
+    prefs.swiped = true; // they've got it, so the tip can go
+    stage.style.transition = "transform .16s ease-in, opacity .16s";
+    stage.style.transform = `translateX(${dx < 0 ? -110 : 110}%)`;
+    stage.style.opacity = 0;
+    setTimeout(() => {
+      const still = stage.isConnected && view.screen === "results";
+      endSwipe();
+      if (still) (dx < 0 ? nextPick : saveAndNext)();
+    }, 160);
+  });
+  app.addEventListener("pointercancel", (e) => { if (swipe && !swipe.done && e.pointerId === swipe.id) endSwipe(); });
+  // Letting go over a button at the end of a swipe isn't a tap on it.
+  app.addEventListener("click", (e) => {
+    if (!swallowClick) return;
+    swallowClick = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
   // Runtime sliders: the label follows as you drag; shortest and longest never cross.
   app.addEventListener("input", (e) => {
     if (e.target.id !== "rmin" && e.target.id !== "rmax") return;
@@ -934,13 +1068,16 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       e.preventDefault();
       const text = new FormData(e.target).get("q").trim();
       view.lookQ = text;
-      if (!text) { view.lookResults = null; return render(); }
+      if (!text) { view.lookResults = null; view.lookPeople = []; return render(); }
       try {
-        const data = await api("search", { q: text });
+        // A hiccup in the actor search shouldn't hide the movies.
+        const [data, who] = await Promise.all([api("search", { q: text }), api("people", { q: text }).catch(() => ({ people: [] }))]);
         if (view.lookQ !== text) return;
         view.lookResults = data.movies;
+        view.lookPeople = who.people;
       } catch {
         view.lookResults = [];
+        view.lookPeople = [];
         toast("Search didn't work. Try again.");
       }
       if (view.screen === "quiz") render();
