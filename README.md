@@ -7,6 +7,7 @@ A phone-friendly movie picker. Choose your streaming services once, answer six q
 - **Swipe a pick**: left for the next one, right to save it to your watchlist.
 - **Look up a movie, actor or director**: a person shows their movies, the ones on your services first. A movie shows its story, cast, scores, reviews and where to watch it; tap **Show me movies like this**.
 - **Also show movies I'd have to rent or buy**: go beyond your services. Those picks are marked "Not on your services" and show where to rent or buy them.
+- **Look up a TV show**: its own search, with the same details and **Show me shows like this**. Movies and shows are never mixed.
 - **Just me / With others**: one pick at a time, or three tapes to vote on.
 - **Nah, next** and **Just pick for me**.
 - **Watchlist** and **Seen it** lists, kept on your phone. Seen movies never come up again.

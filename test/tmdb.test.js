@@ -46,7 +46,7 @@ globalThis.fetch = async (url) => {
   if (u.pathname.endsWith("/movie/3")) return json({ id: 3, title: "Flop", vote_average: 4.8, release_date: "2015-01-01", runtime: 90, genres: [{ id: 80, name: "Crime" }],
     "watch/providers": { results: { US: { flatrate: [{ provider_name: "Netflix", logo_path: "/n.png" }] } } } });
   if (u.pathname.endsWith("/discover/tv")) return json({ page: 1, total_pages: 2, total_results: 30, results: [{ id: 5, name: "Show", first_air_date: "2019-01-01", vote_average: 8.1 }] });
-  if (u.pathname.endsWith("/tv/5")) return json({ id: 5, name: "Show", first_air_date: "2019-01-01", vote_average: 8.1, episode_run_time: [42], number_of_seasons: 3,
+  if (u.pathname.endsWith("/tv/5")) return json({ id: 5, name: "Show", first_air_date: "2019-01-01", vote_average: 8.1, episode_run_time: [42], number_of_seasons: 3, created_by: [{ id: 8, name: "Cree" }], aggregate_credits: { cast: [{ id: 7, name: "Lead" }] },
     genres: [{ id: 18, name: "Drama" }], content_ratings: { results: [{ iso_3166_1: "US", rating: "TV-MA" }] },
     reviews: { results: [{ author: "kim", author_details: { username: "kim", rating: 9 }, content: "A **great** show. [Watch it](http://x) now.", url: "https://www.themoviedb.org/review/1" }] },
     "watch/providers": { results: { US: { flatrate: [{ provider_name: "Netflix", logo_path: "/n.png" }] } } } });
@@ -82,6 +82,7 @@ globalThis.fetch = async (url) => {
     { id: 53, title: "Directed", release_date: "2003-01-01", vote_count: 90, job: "Director" },
     { id: 54, title: "Only produced", release_date: "2004-01-01", vote_count: 90, job: "Producer" },
   ] } });
+  if (u.pathname.endsWith("/search/tv")) return json({ results: [{ id: 5, name: "Show", first_air_date: "2019-01-01" }] });
   if (u.pathname.endsWith("/search/movie")) return json({ results: [{ id: 1, title: "A" }, { id: 2, title: "B" }] });
   return json({}, 404);
 };
@@ -340,6 +341,7 @@ test("TV shows come with negative ids, seasons and reviews", async () => {
   assert.equal(m.year, 2019);
   assert.equal(m.minutes, 42);
   assert.equal(m.seasons, 3);
+  assert.deepEqual([m.directors, m.cast], [["Cree"], ["Lead"]]);
   assert.equal(m.cert, "TV-MA");
   assert.equal(m.letterboxd, null, "Letterboxd is films only");
   assert.deepEqual(m.reviews, [{ author: "kim", rating: 9, text: "A great show. Watch it now.", url: "https://www.themoviedb.org/review/1" }]);
@@ -377,6 +379,8 @@ test("details name the director and the main cast", async () => {
 test("title search returns movies", async () => {
   const { movies } = await search("a");
   assert.deepEqual(movies.map((m) => m.kind), ["movie", "movie"]);
+  const tv = await search("a", "tv");
+  assert.deepEqual(tv.movies.map((m) => [m.id, m.kind, m.title, m.year]), [[-5, "tv", "Show", 2019]], "shows are searched on their own");
 });
 
 test("people search keeps actors and directors with a photo", async () => {
