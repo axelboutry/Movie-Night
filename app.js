@@ -17,7 +17,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     screen: "quiz", tab: "watch", ranked: [], idx: 0, chosen: null,
     query: null, pages: [], totalPages: 0, more: false, loading: "", error: null,
     searchQ: "", searchResults: null, popular: null,
-    liked: null, lookup: null, person: null, role: "actor", trail: [], lookQ: "", lookResults: null, lookPeople: [], wall: null, step: 0, extra: null,
+    liked: null, lookup: null, lookKind: "movie", person: null, role: "actor", trail: [], lookQ: "", lookResults: null, lookPeople: [], wall: null, step: 0, extra: null,
   };
   const movies = new Map(); // id -> full details from /api/movies or /api/movie
   const people = new Map(); // id + services -> an actor or director and their movies, from /api/person
@@ -181,6 +181,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
         <footer>${esc(r.author)}${r.rating !== null ? ` · ★ ${esc(r.rating)}/10` : ""}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener">full review</a>` : ""}</footer>
       </blockquote>`).join("")}${more}</section>`;
   }
+  const noun = (m) => (m.id < 0 ? "show" : "movie"); // shows have negative ids
   const onMine = (m) => (m.services || []).some((s) => prefs.services.includes(s));
   const notMine = (m) => (onMine(m) ? "" : `<span class="tag off">Not on your services</span>`);
   // The one big button on a pick: opens the movie on the best service for you.
@@ -323,7 +324,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     const words = plain(view.lookQ).split(/\s+/).filter(Boolean);
     const named = view.lookPeople.some((p) => words.every((w) => plain(p.name).split(/[\s-]+/).includes(w)));
     const actors = view.lookPeople.length ? `<h2>${view.lookPeople.every((p) => p.role === "director") ? "Directors" : view.lookPeople.some((p) => p.role === "director") ? "Actors and directors" : "Actors"}</h2><div class="actors">${view.lookPeople.map((p) => `<button type="button" class="actor" data-person="${p.id}" data-role="${p.role}">${face(p)}<span>${esc(p.name)}<small>${p.role === "director" ? "Director" : "Actor"} · see their movies</small></span></button>`).join("")}</div>` : "";
-    const movies = view.lookResults ? (view.lookResults.length ? `<h2>Movies</h2><div class="grid">${view.lookResults.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : view.lookPeople.length ? "" : `<p class="empty">Nothing found for “${esc(view.lookQ)}”.</p>`) : favourites();
+    const movies = view.lookResults ? (view.lookResults.length ? `<h2>${view.lookKind === "tv" ? "TV shows" : "Movies"}</h2><div class="grid">${view.lookResults.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : view.lookPeople.length ? "" : `<p class="empty">Nothing found for “${esc(view.lookQ)}”.</p>`) : view.lookKind === "tv" ? "" : favourites();
     return named ? actors + movies : movies + actors;
   }
   // The front door: one line, one big button. Extras sit behind two small links.
@@ -334,10 +335,11 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       return `<div class="steps"><button type="button" class="back" id="extra-back">← Back</button></div>${wallHtml()}`;
     }
     if (view.extra === "look") return `<div class="steps"><button type="button" class="back" id="extra-back">← Back</button></div>
-      <h1>Look up a movie, actor or director</h1>
-      <p class="how">Type a movie to see all about it, or an actor or director to see their movies.</p>
+      ${view.lookKind === "tv" ? `<h1>Look up a TV show</h1>
+      <p class="how">Type a show to see all about it.</p>` : `<h1>Look up a movie, actor or director</h1>
+      <p class="how">Type a movie to see all about it, or an actor or director to see their movies.</p>`}
       <form class="search" id="look-search" role="search">
-        <input type="search" name="q" placeholder="Movie, actor or director" aria-label="Movie, actor or director" value="${esc(view.lookQ)}" autocomplete="off">
+        <input type="search" name="q" placeholder="${view.lookKind === "tv" ? "TV show" : "Movie, actor or director"}" aria-label="${view.lookKind === "tv" ? "TV show" : "Movie, actor or director"}" value="${esc(view.lookQ)}" autocomplete="off">
         <button type="submit" class="btn">Search</button>
       </form>
       ${lookResultsHtml()}`;
@@ -351,6 +353,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       <button type="button" class="textlink" id="random-movie">or just pick a movie for me</button>
       <div class="extras">
         <button type="button" class="extra" id="open-look">Look up a movie, actor or director</button>
+        <button type="button" class="extra" id="open-look-tv">Look up a TV show</button>
         <button type="button" class="extra" id="open-new">New releases</button>
         <button type="button" class="extra" id="open-world">World cinema</button>
       </div>
@@ -436,8 +439,8 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     if (view.idx >= list.length) {
       if (view.more || hasMore()) return loadingScreen(`Finding more ${prefs.kind === "tv" ? "shows" : "movies"}…`);
       if (view.liked) return `<h1>That's everything</h1>
-        <p class="lead">You've gone through every movie we found like ${esc(view.liked.title)}.</p>
-        <div class="row"><button type="button" class="btn go big" id="look-again">Look up another movie</button><button type="button" class="btn big" data-look="${view.liked.id}">Back to ${esc(view.liked.title)}</button></div>`;
+        <p class="lead">You've gone through every ${noun(view.liked)} we found like ${esc(view.liked.title)}.</p>
+        <div class="row"><button type="button" class="btn go big" id="look-again">Look up another ${noun(view.liked)}</button><button type="button" class="btn big" data-look="${view.liked.id}">Back to ${esc(view.liked.title)}</button></div>`;
       return `<h1>That's everything</h1>
         <p class="lead">You've gone through every match for this quiz. Try another mood or let me pick from everything.</p>
         <div class="row"><button type="button" class="btn go big" id="again">Change answers</button><button type="button" class="btn red big" id="random">Just pick for me</button></div>`;
@@ -505,15 +508,19 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       ${list.length ? "" : `<p class="empty">We couldn't find any movies for ${esc(p.name)}.</p>`}`;
   }
 
-  // Everything about one movie you looked up, and a way to find more like it.
+  // Everything about one movie or show you looked up, and a way to find more like it.
   function lookupScreen() {
     const m = movies.get(view.lookup);
     if (!m) return loadingScreen("Getting the details…");
     const saved = prefs.watch.includes(m.id), seen = prefs.seen.includes(m.id);
     const critics = [["Rotten Tomatoes", m.critics?.rt, "%"], ["Metacritic", m.critics?.mc, "/100"]]
       .filter(([, n]) => n != null).map(([name, n, unit]) => `<span class="tag">${name} ${n}${unit}</span>`).join("");
-    const names = (list, ids, role) => (list || []).map((name, i) => (ids?.[i] ? `<button type="button" class="name" data-person="${ids[i]}" data-role="${role}">${esc(name)}</button>` : esc(name)));
-    const credits = [["Directed by", names(m.directors, m.directorIds, "director")], ["Starring", names(m.cast, m.castIds, "actor")]]
+    // People's pages list movies, so their names only open one from a movie.
+    const names = (list, ids, role) => (list || []).map((name, i) => (ids?.[i] && m.kind !== "tv" ? `<button type="button" class="name" data-person="${ids[i]}" data-role="${role}">${esc(name)}</button>` : esc(name)));
+    const credits = [
+      [m.kind === "tv" ? "Created by" : "Directed by", names(m.directors, m.directorIds, "director")],
+      ["Starring", names(m.cast, m.castIds, "actor")],
+    ]
       .filter(([, who]) => who.length).map(([label, who]) => `<p class="people"><b>${label}</b> ${who.join(", ")}</p>`).join("");
     const where = providers(m) + store(m);
     return `${trailBack()}
@@ -523,7 +530,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
           <h1>${esc(m.title)}</h1>
           <div class="meta">${notMine(m)}${facts(m)}${tags(m)}${critics}</div>
           ${bestPlace(m) ? watchButton(m, "pick") : ""}
-          <div class="row"><button type="button" class="btn ${bestPlace(m) ? "" : "go "}big" data-like="${m.id}">Show me movies like this</button></div>
+          <div class="row"><button type="button" class="btn ${bestPlace(m) ? "" : "go "}big" data-like="${m.id}">Show me ${noun(m)}s like this</button></div>
           ${m.overview ? `<h2>What it's about</h2><p class="overview">${esc(m.overview)}</p>` : ""}
           ${credits}
           <h2>Where to watch</h2>
@@ -805,7 +812,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     });
   }
   function lookUp(id) {
-    prefs.kind = "movie"; // lookup is movies only, so what follows it is too
+    prefs.kind = noun({ id }) === "show" ? "tv" : "movie"; // what follows a lookup stays the same kind
     save();
     busy("Getting the details…", async () => {
       await getMovie(id);
@@ -814,10 +821,10 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       view.screen = "lookup";
     });
   }
-  // Movies like one you looked up: on your services first, else anywhere you can watch them.
+  // Movies (or shows) like one you looked up: on your services first, else anywhere you can watch them.
   function likeFlow(id) {
     const name = lookup(id)?.title || "that one";
-    busy(`Finding movies like ${name}…`, async () => {
+    busy(`Finding ${noun({ id })}s like ${name}…`, async () => {
       const source = await getMovie(id);
       const query = { id, services: prefs.services.join(","), kids: "0", anywhere: "0" };
       const similar = async (q) => rank((await api("like", q)).movies, prefs, () => 0);
@@ -910,7 +917,15 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     if (b.dataset.kind) { startFresh(b.dataset.kind); return step(1); }
     if (b.id === "lb-sync") return syncLetterboxd(prefs.letterboxd.user);
     if (b.id === "lb-off") { prefs.letterboxd = null; save(); render(); return toast("Disconnected. Your seen-it list stays as it is."); }
-    if (b.id === "open-new" || b.id === "open-look") { startFresh(); view.extra = b.id === "open-new" ? "new" : "look"; render(); return window.scrollTo({ top: 0 }); }
+    if (b.id === "open-look" || b.id === "open-look-tv") {
+      const kind = b.id === "open-look-tv" ? "tv" : "movie";
+      startFresh(kind);
+      if (view.lookKind !== kind) Object.assign(view, { lookKind: kind, lookQ: "", lookResults: null, lookPeople: [] });
+      view.extra = "look";
+      render();
+      return window.scrollTo({ top: 0 });
+    }
+    if (b.id === "open-new") { startFresh(); view.extra = "new"; render(); return window.scrollTo({ top: 0 }); }
     if (b.id === "extra-back") { view.extra = null; return render(); }
     if (b.id === "open-world") {
       // The whole quiz, with foreign languages already picked (you can change them in aisle 5).
@@ -1100,8 +1115,9 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       if (!text) { view.lookResults = null; view.lookPeople = []; return render(); }
       try {
         // A hiccup in the people search shouldn't hide the movies.
-        const [data, who] = await Promise.all([api("search", { q: text }), api("people", { q: text }).catch(() => ({ people: [] }))]);
-        if (view.lookQ !== text) return;
+        const kind = view.lookKind;
+        const [data, who] = await Promise.all([api("search", { q: text, kind }), kind === "tv" ? { people: [] } : api("people", { q: text }).catch(() => ({ people: [] }))]);
+        if (view.lookQ !== text || view.lookKind !== kind) return;
         view.lookResults = data.movies;
         view.lookPeople = who.people;
       } catch {
