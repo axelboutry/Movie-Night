@@ -313,6 +313,16 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     return `<p class="how">Your favourites on Letterboxd. Tap one:</p>
       <div class="wall-shelf favs">${top.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}">${poster(m)}<small>${esc(m.title)}</small></button>`).join("")}</div>`;
   }
+  // Movies and actors that match the lookup. Actors go first only when you typed their name:
+  // "Scream" also matches actors by nickname, and there the movie is what you're after.
+  const plain = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  function lookResultsHtml() {
+    const words = plain(view.lookQ).split(/\s+/).filter(Boolean);
+    const named = view.lookPeople.some((p) => words.every((w) => plain(p.name).split(/[\s-]+/).includes(w)));
+    const actors = view.lookPeople.length ? `<h2>Actors</h2><div class="actors">${view.lookPeople.map((p) => `<button type="button" class="actor" data-person="${p.id}">${face(p)}<span>${esc(p.name)}<small>See their movies</small></span></button>`).join("")}</div>` : "";
+    const movies = view.lookResults ? (view.lookResults.length ? `<h2>Movies</h2><div class="grid">${view.lookResults.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : view.lookPeople.length ? "" : `<p class="empty">Nothing found for “${esc(view.lookQ)}”.</p>`) : favourites();
+    return named ? actors + movies : movies + actors;
+  }
   // The front door: one line, one big button. Extras sit behind two small links.
   function entranceScreen() {
     if (view.extra === "new") {
@@ -327,8 +337,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
         <input type="search" name="q" placeholder="Movie title or actor's name" aria-label="Movie title or actor's name" value="${esc(view.lookQ)}" autocomplete="off">
         <button type="submit" class="btn">Search</button>
       </form>
-      ${view.lookPeople.length ? `<h2>Actors</h2><div class="actors">${view.lookPeople.map((p) => `<button type="button" class="actor" data-person="${p.id}">${face(p)}<span>${esc(p.name)}<small>See their movies</small></span></button>`).join("")}</div>` : ""}
-      ${view.lookResults ? (view.lookResults.length ? `<h2>Movies</h2><div class="grid">${view.lookResults.map((m) => `<button type="button" data-look="${m.id}" aria-label="${esc(m.title)}${m.year ? ` (${m.year})` : ""}">${poster(m)}<small>${esc(m.title)}${m.year ? ` · ${m.year}` : ""}</small></button>`).join("")}</div>` : view.lookPeople.length ? "" : `<p class="empty">Nothing found for “${esc(view.lookQ)}”.</p>`) : favourites()}`;
+      ${lookResultsHtml()}`;
     return `<div class="door">
       <h1>What are we watching tonight?</h1>
       <p class="lead intro">Answer a few quick questions and get something you can watch tonight.</p>
