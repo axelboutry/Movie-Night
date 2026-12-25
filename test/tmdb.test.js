@@ -63,11 +63,13 @@ globalThis.fetch = async (url) => {
       { provider_name: "Netflix", logo_path: "/n.png" }, { provider_name: "HBO Max Amazon Channel", logo_path: "/c.png" }],
       rent: [{ provider_name: "Google Play Movies", logo_path: "/g.png" }, { provider_name: "Some Shop", logo_path: "/s.png" }] } } },
     videos: { results: [{ site: "YouTube", type: "Teaser", key: "t" }, { site: "YouTube", type: "Trailer", official: true, key: "abc" }] },
+    credits: { cast: Array.from({ length: 8 }, (_, i) => ({ name: `Actor ${i + 1}` })), crew: [{ name: "Wren", job: "Writer" }, { name: "Dee", job: "Director" }] },
     release_dates: { results: [{ iso_3166_1: "US", release_dates: [{ certification: "" }, { certification: "PG-13" }] }] },
   });
+  if (u.pathname.endsWith("/search/movie")) return json({ results: [{ id: 1, title: "A" }, { id: 2, title: "B" }] });
   return json({}, 404);
 };
-const { discoverParams, discover, details, serviceFor, likeThis } = await import("../lib/tmdb.js");
+const { discoverParams, discover, details, serviceFor, likeThis, search } = await import("../lib/tmdb.js");
 const { rank, describe, describeMoods, wantFor, neededBy, fromOld, runtimeLabel } = await import("../engine.js");
 
 test("picks read as plain words", () => {
@@ -346,4 +348,16 @@ test("reviews leave out ratings far from the title's average", async () => {
   const r = (author, rating) => ({ author, content: "words", author_details: { rating } });
   const out = reviewsOf({ results: [r("rant", 1), r("none", null), r("fan", 9), r("close", 8.5)] }, 8.6);
   assert.deepEqual(out.map((x) => x.author), ["close", "fan", "none"]);
+});
+
+test("details name the director and the main cast", async () => {
+  const m = await details(1);
+  assert.deepEqual(m.directors, ["Dee"]);
+  assert.deepEqual(m.cast, ["Actor 1", "Actor 2", "Actor 3", "Actor 4", "Actor 5", "Actor 6"]);
+  assert.deepEqual((await details(2)).cast, [], "no credits is fine");
+});
+
+test("title search returns movies", async () => {
+  const { movies } = await search("a");
+  assert.deepEqual(movies.map((m) => m.kind), ["movie", "movie"]);
 });
