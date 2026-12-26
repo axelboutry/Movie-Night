@@ -42,6 +42,7 @@ If you add or change the key later: Vercel project → **Settings → Environmen
 ## How it works
 
 - `index.html`, `app.js`: the page and its screens.
+- `back.js`: makes the browser's Back button, and swiping back on a phone, go to the previous screen.
 - `engine.js`: quiz options and ranking, shared by the page and the server.
 - `api/movies.js`, `api/movie.js`, `api/search.js`, `api/people.js`, `api/person.js`, `api/like.js`: small Vercel functions that call TMDB. The key stays on the server, in the `TMDB_API_KEY` environment variable, and never reaches the browser.
 - `lib/tmdb.js`: turns quiz answers into TMDB searches and tidies up the results.
