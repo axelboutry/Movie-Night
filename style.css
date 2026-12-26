@@ -204,3 +204,24 @@ a.btn{color:inherit;text-align:center;text-decoration:none}a.go{color:var(--sink
 .grid [data-mark][aria-pressed=true]{color:var(--sign)}
 .options [aria-pressed=true]{background:var(--sign);border-color:var(--sign);color:var(--sink)}
 .sheet .two:has(> :only-child){grid-template-columns:1fr}
+@media(max-width:350px){.options .mood{font-size:14px}}
+/* The list scrolls behind its two buttons when the screen is too short for all of it */
+.sheet{max-height:92vh;max-height:92svh;overflow-y:auto;overscroll-behavior:contain;padding-bottom:0}
+.sheet .two{position:sticky;bottom:0;padding:8px 0 calc(16px + env(safe-area-inset-bottom,0px));background:var(--deep)}
+/* A phone on its side: things go next to each other */
+@media(orientation:landscape) and (max-height:500px){
+  .door{max-width:640px;grid-template-columns:1fr 1fr;gap:18px;padding-top:0}
+  .door>:not(.tape){grid-column:1/-1}
+  .door h1,main>h1{font-size:24px}
+  .door h1 br,main>h1 br{display:none}
+  .moods{margin:14px 0}.mood{min-height:52px;font-size:16px}
+  .pick{max-width:760px;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:20px;align-content:start}
+  .pick>*{grid-column:2}
+  .pick>.stage{grid-column:1;grid-row:1/span 5;align-self:start;grid-template-columns:66px auto 66px;gap:4px}
+  .pick>details{grid-column:1/-1}
+  .stage .poster{height:clamp(130px,100vh - 168px,300px);height:clamp(130px,100svh - 168px,300px)}
+  .flank{font-size:14px}.flank i{width:58px;height:58px}
+  .cinema{display:grid;grid-template-columns:auto 130px;align-items:center;justify-content:center;gap:14px}
+  .cinema .screen{height:86vh;height:86svh;max-height:none;max-width:calc(100vw - 180px)}
+  .cinema .two{grid-template-columns:1fr;margin:0;padding:0}
+}
