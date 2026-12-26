@@ -1,6 +1,7 @@
 // Web UI. Picking logic lives in engine.js; movie data comes from our own /api functions,
 // which talk to TMDB with the secret key so the browser never sees it.
 import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presetsFor, wantFor, neededBy, fromOld, describeMoods, runtimeLabel, runtime, rank, reason } from "./engine.js";
+import { trackBack } from "./back.js";
 
 {
   const KEY = "movienight.v2";
@@ -23,6 +24,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
   const people = new Map(); // id + services -> an actor or director and their movies, from /api/person
   const counts = new Map(); // quiz query -> number of matches
   let toastTimer = null;
+  let job = null; // what the loading screen is waiting for; pressing Back calls it off
 
   // ---------- storage ----------
   function save() {
@@ -58,8 +60,10 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
 
   // ---------- data ----------
   async function api(name, params = {}, body) {
-    const r = await fetch(`/api/${name}?` + new URLSearchParams(params), body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : undefined);
+    const signal = job?.signal;
+    const r = await fetch(`/api/${name}?` + new URLSearchParams(params), { signal, ...(body && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
     const data = await r.json().catch(() => ({}));
+    if (signal?.aborted) throw new Error("Called off");
     if (!r.ok) throw Object.assign(new Error(data.error || "Something went wrong"), { setup: !!data.setup });
     return data;
   }
@@ -719,8 +723,43 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
   }
 
   // ---------- render + navigation ----------
+  // Where you are, for the browser's Back button. A new screen only needs a line in `spot` if
+  // it can show different things (which movie, which question), and its state in PLACE.
+  const PLACE = ["screen", "step", "extra", "lookup", "person", "role", "chosen", "query", "pages", "totalPages", "ranked", "idx", "liked"];
+  function place() {
+    const s = view.screen;
+    if (view.loading || (s === "results" && view.idx >= view.ranked.length && (view.more || hasMore()))) return null;
+    const spot = s === "quiz" ? view.step || view.extra || "" :
+      s === "results" ? view.ranked[view.idx] ?? "end" :
+      s === "lookup" ? `${view.lookup}/${view.trail.length}` :
+      s === "person" ? `${view.person}/${view.trail.length}` :
+      s === "chosen" ? view.chosen : "";
+    return { key: `${s}:${spot}`, replace: s === "setup", kind: prefs.kind, trail: [...view.trail], ...Object.fromEntries(PLACE.map((k) => [k, view[k]])) };
+  }
+  const track = trackBack({
+    show(to) {
+      job?.abort();
+      job = null;
+      const { query, ranked, pages, totalPages } = view;
+      for (const k of PLACE) view[k] = to[k];
+      view.trail = [...to.trail];
+      view.loading = "";
+      view.error = null;
+      prefs.kind = to.kind;
+      save();
+      if (to.query === query) {
+        // Same search: keep what has loaded since, minus anything marked as seen.
+        const rest = [...new Set([...to.ranked, ...ranked])].filter((id, i) => i <= to.idx || !prefs.seen.includes(id));
+        Object.assign(view, { ranked: rest, pages, totalPages });
+      } else view.more = false;
+      if (!prefs.services.length && view.screen !== "services") view.screen = "setup";
+      render();
+      if (view.screen === "results") topUp();
+    },
+  });
   function render() {
     const s = view.screen;
+    const y = window.scrollY;
     app.innerHTML =
       view.loading ? loadingScreen(view.loading) :
       view.error && s !== "setup" && s !== "services" ? errorScreen(view.error) :
@@ -739,6 +778,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
       setCount(counts.get(k));
       if (!counts.has(k)) refreshCount();
     }
+    if (!view.error) track(place(), y);
   }
   function go(screen) {
     if (!prefs.services.length && screen !== "services") screen = "setup";
@@ -748,6 +788,7 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     window.scrollTo({ top: 0 });
   }
   async function busy(msg, work) {
+    const mine = job = new AbortController();
     view.loading = msg;
     view.error = null;
     render();
@@ -755,10 +796,13 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
     try {
       await work();
     } catch (e) {
-      view.error = e;
+      if (job === mine) view.error = e;
     } finally {
-      view.loading = "";
-      render();
+      if (job === mine) {
+        job = null;
+        view.loading = "";
+        render();
+      }
     }
   }
   function startQueue(query) {
