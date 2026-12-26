@@ -361,6 +361,48 @@ test("movies and shows together take turns", async () => {
   assert.equal(kids.movies.length, 0, "a TV-MA show never reaches kids");
 });
 
+// Runs fn with TMDB finding these titles, each with its own US ratings.
+async function withTitles(titles, fn) {
+  const real = globalThis.fetch;
+  const json = (body) => ({ ok: true, status: 200, json: async () => body });
+  globalThis.fetch = async (url) => {
+    const { pathname } = new URL(url);
+    if (/\/discover\/|\/(recommendations|similar)$/.test(pathname)) return json({ page: 1, total_pages: 1, total_results: titles.length, results: titles.map((t) => ({ id: t.id, vote_count: 500 })) });
+    const t = titles.find((x) => pathname.endsWith(`/${x.id}`));
+    if (!t) return real(url);
+    return json({ id: t.id, vote_average: 8, genres: [],
+      "watch/providers": { results: { US: { flatrate: [{ provider_name: "Netflix" }] } } },
+      release_dates: { results: [{ iso_3166_1: "US", release_dates: t.us.map((certification) => ({ certification })) }] },
+      content_ratings: { results: t.us.map((rating) => ({ iso_3166_1: "US", rating })) } });
+  };
+  try { return await fn(); } finally { globalThis.fetch = real; }
+}
+const ids = (r) => r.movies.map((m) => Math.abs(m.id));
+
+test("with kids, only movies rated G or PG get through", async () => {
+  const titles = [
+    { id: 901, us: ["PG"] }, { id: 902, us: ["", "G"] }, { id: 903, us: ["PG", "NR"] },
+    { id: 904, us: ["R", "NR"] }, // American Psycho: R in theaters, plus an unrated cut
+    { id: 905, us: ["PG", "R"] }, { id: 906, us: ["PG-13"] }, { id: 907, us: ["NR"] }, /* Nosferatu (1922) */ { id: 908, us: [] },
+  ];
+  await withTitles(titles, async () => {
+    const safe = [901, 902, 903];
+    assert.deepEqual(ids(await discover({ services: "netflix", want: "thriller", kids: "1", page: "41" })), safe);
+    assert.deepEqual(ids(await discover({ services: "netflix", want: "horror", kids: "1", page: "45" })), safe, "spooky picks too");
+    assert.deepEqual(ids(await discover({ services: "netflix", wall: "new", kids: "1", page: "42" }, { full: false })), safe, "the New releases posters too");
+    assert.deepEqual(ids(await likeThis({ id: "990", services: "netflix", kids: "1" })), safe);
+    assert.equal(ids(await discover({ services: "netflix", want: "thriller", page: "43" })).length, 8, "nothing is dropped without kids");
+  });
+});
+
+test("with kids, only shows rated up to TV-PG get through", async () => {
+  const titles = [{ id: 911, us: ["TV-PG"] }, { id: 912, us: ["TV-Y7"] }, { id: 913, us: ["TV-14"] }, { id: 914, us: ["TV-MA"] }, { id: 915, us: [] }, { id: 916, us: ["TV-PG", "TV-MA"] }];
+  await withTitles(titles, async () => {
+    assert.deepEqual(ids(await discover({ services: "netflix", kind: "tv", kids: "1", page: "44" })), [911, 912]);
+    assert.deepEqual(ids(await likeThis({ id: "-991", services: "netflix", kids: "1" })), [911, 912], "an unrated show could be anything");
+  });
+});
+
 test("reviews leave out ratings far from the title's average", async () => {
   const { reviewsOf } = await import("../lib/tmdb.js");
   const r = (author, rating) => ({ author, content: "words", author_details: { rating } });
