@@ -23,8 +23,8 @@ export const THEMES = [
   { id: "t:twist", name: "Twist ending", keywords: ["twist ending"] },
   { id: "t:time", name: "Time travel", keywords: ["time travel", "time loop"] },
   { id: "t:worlds", name: "Other worlds", keywords: ["parallel world", "alternate reality", "simulated reality"] },
-  { id: "t:mind", name: "Mind-bending", keywords: ["surrealism", "psychological thriller", "nonlinear timeline", "amnesia", "virtual reality"] },
-  { id: "t:sad", name: "Tearjerker", keywords: ["tearjerker", "grief", "loss of loved one", "terminal illness", "cancer", "tragic love", "tragedy", "mourning", "melodrama", "holocaust (shoah)", "death of father", "death of mother", "dying and death", "emotional"] },
+  { id: "t:mind", name: "Mind-bending", keywords: ["surrealism", "psychological thriller", "nonlinear timeline", "amnesia", "virtual reality", "hallucination", "dream", "dreams", "alternate timeline", "multiple personality", "memory loss", "unreliable narrator", "existentialism"] },
+  { id: "t:sad", name: "Tearjerker", keywords: ["tearjerker", "grief", "loss of loved one", "terminal illness", "cancer", "tragic love", "tragedy", "mourning", "melodrama", "holocaust (shoah)", "death of father", "death of mother", "dying and death", "death", "loss", "depression", "heartbreak", "mental illness", "leukemia", "alzheimer's disease", "family tragedy", "widow", "orphan"] },
   { id: "t:space", name: "Space", keywords: ["space", "outer space", "space opera"] },
   { id: "t:true", name: "Based on a true story", keywords: ["based on true story", "biography", "based on real events"] },
   { id: "t:sports", name: "Sports", keywords: ["sports", "boxing", "basketball", "baseball"] },
@@ -81,8 +81,8 @@ export const MOODS = [
   { id: "thrill", name: "Edge of my seat", want: ["thriller"], why: "Because you want something tense",
     fits: ({ at, has, tv, drawn }) => (tv || at("thriller") < 3) && !has("comedy", "family", "kids") && !drawn },
   { id: "mind", name: "Mind-bending", want: ["t:twist", "t:time", "t:worlds", "t:mind"], why: "Because you want your mind bent",
-    fits: ({ has }) => (has("scifi", "mystery") || (has("thriller") && !has("crime"))) && !has("family", "kids", "comedy")
-      && (!has("adventure") || has("drama")) && (!has("action") || has("scifi")) },
+    fits: ({ has, tv, drawn }) => (has("scifi", "mystery") || (has("thriller") && !has("crime"))) && !has("family", "kids", "comedy")
+      && (!has("adventure") || has("drama")) && (!has("action") || has("scifi")) && !(tv && ((has("crime") && !has("scifi")) || (drawn && has("action")))) },
   { id: "cry", name: "A good cry", want: ["drama", "t:sad"], why: "Because you want a good cry",
     fits: ({ at, has }) => at("drama") < 2 && !has("action", "horror", "thriller", "crime", "scifi", "mystery") && at("comedy") > 0 },
   { id: "romance", name: "Romantic", want: ["romance"], why: "Because you want something romantic",
