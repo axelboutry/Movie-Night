@@ -1,4 +1,4 @@
-// Shared picking logic and quiz options. Pure functions, no DOM, no network:
+// Shared picking logic and options. Pure functions, no DOM, no network:
 // used by the browser (app.js) and by the serverless functions (lib/tmdb.js).
 
 export const SERVICES = [
@@ -23,6 +23,8 @@ export const THEMES = [
   { id: "t:twist", name: "Twist ending", keywords: ["twist ending"] },
   { id: "t:time", name: "Time travel", keywords: ["time travel", "time loop"] },
   { id: "t:worlds", name: "Other worlds", keywords: ["parallel world", "alternate reality", "simulated reality"] },
+  { id: "t:mind", name: "Mind-bending", keywords: ["surrealism", "psychological thriller", "nonlinear timeline", "amnesia", "virtual reality", "hallucination", "dream", "dreams", "alternate timeline", "multiple personality", "memory loss", "unreliable narrator", "existentialism"] },
+  { id: "t:sad", name: "Tearjerker", keywords: ["tearjerker", "grief", "loss of loved one", "terminal illness", "cancer", "tragic love", "tragedy", "mourning", "melodrama", "holocaust (shoah)", "death of father", "death of mother", "dying and death", "death", "loss", "depression", "heartbreak", "mental illness", "leukemia", "alzheimer's disease", "family tragedy", "widow", "orphan"] },
   { id: "t:space", name: "Space", keywords: ["space", "outer space", "space opera"] },
   { id: "t:true", name: "Based on a true story", keywords: ["based on true story", "biography", "based on real events"] },
   { id: "t:sports", name: "Sports", keywords: ["sports", "boxing", "basketball", "baseball"] },
@@ -60,69 +62,44 @@ export const THEMES = [
   { id: "t:christmas", name: "Christmas", keywords: ["christmas", "christmas eve", "santa claus"] },
 ];
 
-// Moods only ever add: each one brings in its genres (or themes). Genres you don't want are
-// left out separately, so picking a mood never removes anything.
-export const PRESETS = [
-  // core: shown up front; the rest sit behind "More moods".
-  { id: "laugh", name: "Laugh out loud", want: ["comedy"], core: true },
-  { id: "feelgood", name: "Feel-good", want: ["comedy", "family", "romance", "musical"], core: true },
-  { id: "action", name: "Big action", want: ["action"], core: true },
-  { id: "scary", name: "Scare me", want: ["horror"], core: true },
-  { id: "thrill", name: "Edge of my seat", want: ["thriller"], core: true },
-  { id: "mind", name: "Mind-bending", want: ["t:twist", "t:time", "t:worlds"], core: true },
-  { id: "cry", name: "A good cry", want: ["drama"], core: true },
-  { id: "romance", name: "Romantic", want: ["romance"], core: true },
-  { id: "epic", name: "Epic adventure", want: ["adventure", "fantasy"] },
-  { id: "scifi", name: "Sci-fi", want: ["scifi"] },
-  { id: "crime", name: "Crime", want: ["crime"] },
-  { id: "whodunit", name: "Whodunit", want: ["mystery"] },
-  { id: "heroes", name: "Superheroes", want: ["superhero"] },
-  { id: "true", name: "True story", want: ["t:true"] },
-  { id: "animated", name: "Animated", want: ["animation"] },
-  { id: "family", name: "Family", want: ["family"] },
-  { id: "musical", name: "Musicals", want: ["musical"] },
-  { id: "war", name: "War", want: ["war"] },
-  { id: "western", name: "Western", want: ["western"] },
-  { id: "history", name: "History", want: ["history"] },
-  { id: "docs", name: "Documentary", want: ["documentary"] },
-  { id: "christmas", name: "Christmas", want: ["t:christmas"], months: [10, 11] },
+// The one question. `want` is what each mood asks TMDB for (`wantTv` for shows, where that differs),
+// `why` is the line on the pick. TMDB tags loosely (a Naruto movie is also "horror"), so `fits` checks
+// that the mood is the main thing about a title: `at` says how early a tag comes in the title's list,
+// `has` whether any of some tags is there.
+export const MOODS = [
+  { id: "laugh", name: "Laugh out loud", want: ["comedy"], why: "Because you want to laugh",
+    fits: ({ at, has, first }) => (at("comedy") < 2 && !["crime", "mystery", "horror", "war", "thriller"].includes(first))
+      || (at("comedy") < 4 && !has("drama", "thriller", "crime", "horror", "history", "war", "mystery")) },
+  { id: "feelgood", name: "Feel-good", want: ["comedy", "family", "romance", "musical"], wantTv: ["comedy", "family"], why: "Because you want something feel-good",
+    fits: ({ has, first, tv, drawn }) => has("comedy", "family", "musical") && !has("horror", "thriller", "crime", "war", "mystery")
+      && (has("family") || (!has("action") && !drawn)) && !(tv && first === "drama") },
+  { id: "action", name: "Big action", want: ["action"], why: "Because you want big action",
+    fits: ({ at, first, tv }) => at("action") < (tv ? 2 : 3) && first !== "horror" },
+  { id: "scary", name: "Scare me", want: ["horror"], why: "Because you want a scare",
+    fits: ({ at, has, tv }) => (tv ? !has("comedy", "family", "kids")
+      : at("horror") < at("comedy") && (at("horror") < 2 || (at("horror") < 3 && !has("fantasy", "adventure", "action", "family")))) },
+  { id: "thrill", name: "Edge of my seat", want: ["thriller"], why: "Because you want something tense",
+    fits: ({ at, has, tv, drawn }) => (tv || at("thriller") < 3) && !has("comedy", "family", "kids") && !drawn },
+  { id: "mind", name: "Mind-bending", want: ["t:twist", "t:time", "t:worlds", "t:mind"], why: "Because you want your mind bent",
+    fits: ({ has, tv, drawn }) => (has("scifi", "mystery") || (has("thriller") && !has("crime"))) && !has("family", "kids", "comedy")
+      && (!has("adventure") || has("drama")) && (!has("action") || has("scifi")) && !(tv && ((has("crime") && !has("scifi")) || (drawn && has("action")))) },
+  { id: "cry", name: "A good cry", want: ["drama", "t:sad"], why: "Because you want a good cry",
+    fits: ({ at, has }) => at("drama") < 2 && !has("action", "horror", "thriller", "crime", "scifi", "mystery") && at("comedy") > 0 },
+  { id: "romance", name: "Romantic", want: ["romance"], why: "Because you want something romantic",
+    fits: ({ at, has, tv }) => !has("action", "horror", "thriller", "crime", "mystery", "kids")
+      && (tv ? Math.min(at("drama"), at("comedy")) < 2 : at("romance") < 2 || (at("romance") < 3 && !has("adventure", "family"))) },
 ];
-export const presetsFor = (month = new Date().getMonth()) => PRESETS.filter((p) => !p.months || p.months.includes(month));
 
-// What the chosen moods and themes ask TMDB for. "any": a movie can match any of them.
-// "all": it has to match every mood (each by its main genre), e.g. Big action + Scare me.
-export function wantFor({ moods = [], themes = [], match = "any" } = {}) {
-  const picked = PRESETS.filter((p) => moods.includes(p.id));
-  const fromMoods = match === "all" ? picked.map((p) => p.want[0]) : picked.flatMap((p) => p.want);
-  return [...new Set([...fromMoods, ...themes])];
-}
-// Genres a chosen mood needs, so they can't also be left out.
-export const neededBy = (moods = []) => new Set(PRESETS.filter((p) => moods.includes(p.id)).flatMap((p) => p.want));
-
-// Older saved answers (moods before they could be mixed, and include picks), turned into moods.
-export const OLD_MOODS = { feels: "cry", cozy: "feelgood", holiday: "christmas", mystery: "whodunit", any: null, classic: null };
-export function fromOld({ mood, want } = {}) {
-  const moods = [], themes = [];
-  if (mood) {
-    const id = mood in OLD_MOODS ? OLD_MOODS[mood] : mood;
-    if (PRESETS.some((p) => p.id === id)) moods.push(id);
-  }
-  for (const w of want || []) {
-    if (w.startsWith("t:")) themes.push(w);
-    else {
-      const p = PRESETS.find((x) => x.want.length === 1 && x.want[0] === w);
-      if (p && !moods.includes(p.id)) moods.push(p.id);
-    }
-  }
-  return { moods, themes };
-}
-
-// The chosen moods in plain words: "Big action and Scare me, not Animation".
-export function describeMoods({ moods = [], themes = [], skip = [], match = "any" } = {}) {
-  const join = (names, word) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names.at(-1)}`);
-  const yes = join([...PRESETS.filter((p) => moods.includes(p.id)).map((p) => p.name), ...themes.map(pickName)], match === "all" ? "and" : "or");
-  const not = skip.length ? `not ${join(skip.map(pickName), "or")}` : "";
-  return [yes, not].filter(Boolean).join(", ");
+// Does a title really suit a mood? `ids` are its TMDB genres in TMDB's order, most telling first.
+export function suits(mood, ids = [], tv = false) {
+  const fits = MOODS.find((m) => m.id === mood)?.fits;
+  if (!fits || !ids.length) return true;
+  const tags = ids.map((id) => (id === 10762 ? "kids" : GENRES.find((g) => (tv ? g.tv : g.tmdb) === id)?.id)).filter(Boolean);
+  // Animation is how it's made, not what it's like.
+  const list = tags.filter((t) => t !== "animation");
+  const at = (t) => (list.indexOf(t) + 1 || Infinity) - 1;
+  // TV has one genre for action and adventure, and one for sci-fi and fantasy: `action` and `scifi` here.
+  return fits({ at, has: (...some) => some.some((t) => list.includes(t)), first: list[0], tv, drawn: tags.includes("animation") });
 }
 
 export const DECADES = [
@@ -136,7 +113,7 @@ export const DECADES = [
   { id: "2020", name: "2020s", from: 2020, to: 2029 },
 ];
 
-// Languages for the World cinema aisle, by TMDB's original-language code.
+// Languages to choose from, by TMDB's original-language code.
 export const LANGUAGES = [
   { id: "en", name: "English" },
   { id: "fr", name: "French" },
@@ -152,13 +129,20 @@ export const LANGUAGES = [
   { id: "sv", name: "Swedish" },
   { id: "da", name: "Danish" },
 ];
-export const FOREIGN = LANGUAGES.filter((l) => l.id !== "en").map((l) => l.id);
 // Only languages we know, in list order.
 export const languages = (ids = []) => LANGUAGES.filter((l) => ids.includes(l.id)).map((l) => l.id);
 
 // Chosen decades as year ranges, with neighbours joined: 80s + 90s + 2010s -> 1980-1999, 2010-2019.
-export function decadeRanges(ids = []) {
-  const picked = DECADES.filter((d) => ids.includes(d.id));
+export const decadeRanges = (ids) => joined(DECADES, ids);
+// How long a movie is, in minutes. They don't overlap, so any mix means something.
+export const LENGTHS = [
+  { id: "short", name: "Up to 90 min", from: 0, to: 90 },
+  { id: "mid", name: "90 min to 2 hours", from: 91, to: 120 },
+  { id: "long", name: "Over 2 hours", from: 121, to: Infinity },
+];
+export const lengthRanges = (ids) => joined(LENGTHS, ids);
+function joined(all, ids = []) {
+  const picked = all.filter((d) => ids.includes(d.id));
   const out = [];
   for (const d of picked) {
     const last = out[out.length - 1];
@@ -193,34 +177,12 @@ export const GENRES = [
 ];
 
 export const PICKS = [...GENRES, ...THEMES];
-export const pickName = (id) => PICKS.find((p) => p.id === id)?.name || id;
-
-// Picks in plain words: "Comedy and Action, not Romance".
-export function describe({ want = [], no = [], match = "any" } = {}) {
-  const join = (ids, word) => {
-    const names = ids.map(pickName);
-    return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names.at(-1)}`;
-  };
-  const yes = join(want, match === "all" ? "and" : "or");
-  const not = no.length ? `not ${join(no, "or")}` : "";
-  return [yes, not].filter(Boolean).join(", ");
-}
-
 // Runtime range, in minutes. The top of the slider means no limit.
 export const RUNTIME = { min: 60, max: 240, step: 15 };
-export function runtimeLabel(min, max) {
-  const lo = min > RUNTIME.min ? runtime(min) : "";
-  const hi = max < RUNTIME.max ? runtime(max) : "";
-  if (lo && hi) return `Between ${lo} and ${hi}`;
-  if (hi) return `Up to ${hi}`;
-  if (lo) return `At least ${lo}`;
-  return "Any length";
-}
-
 export const runtime = (m) => (m ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}` : "");
 
 // Ranks a page of movies for tonight: keeps TMDB's popularity order roughly,
-// adds some randomness so the same quiz doesn't always give the same answer,
+// adds some randomness so the same mood doesn't always give the same answer,
 // drops anything already seen, boosts the watchlist and better-rated movies, and sends ones
 // you passed on before to the back.
 export function rank(movies, prefs, rand = Math.random) {
@@ -232,28 +194,4 @@ export function rank(movies, prefs, rand = Math.random) {
     .map((m, i) => ({ m, score: i - rand() * 8 - ((m.rating || 6.5) - 6.5) * 4 - (watch.has(m.id) ? 6 : 0) + (passed.has(m.id) ? 40 : 0) - (prefs.anywhere && (m.services || []).some((s) => (prefs.services || []).includes(s)) ? 3 : 0) }))
     .sort((a, b) => a.score - b.score)
     .map((x) => x.m);
-}
-
-export function shuffle(list, rand = Math.random) {
-  const a = list.slice();
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-// A short line on why this movie came up.
-export function reason(m, prefs) {
-  const bits = [];
-  if (prefs.liked) bits.push(`similar to ${prefs.liked}`);
-  else {
-    const what = describeMoods(prefs);
-    if (what) bits.push(what.toLowerCase());
-  }
-  if ((prefs.watch || []).includes(m.id)) bits.push("on your watchlist");
-  if (prefs.kids) bits.push(m.kind === "tv" ? "fine for kids" : "rated G or PG");
-  const on = SERVICES.filter((s) => (m.services || []).includes(s.id) && (prefs.services || []).includes(s.id));
-  if (on.length) bits.push("on " + on.map((s) => s.name).join(" and "));
-  return bits.join(", ");
 }

@@ -73,53 +73,60 @@ globalThis.fetch = async (url) => {
     { id: 33, name: "Tom Sound", known_for_department: "Sound", profile_path: "/s.jpg", known_for: [{ media_type: "movie" }] },
   ] });
   if (u.pathname.endsWith("/person/31")) return json({ id: 31, name: "Tom", movie_credits: { cast: [
-    { id: 50, title: "Big hit", release_date: "2000-01-01", vote_count: 900, character: "Bo" },
-    { id: 1, title: "A", release_date: "2020-05-01", vote_count: 100, character: "Al" },
-    { id: 1, title: "A", release_date: "2020-05-01", vote_count: 100, character: "Al's twin" },
+    { id: 50, title: "Big hit", release_date: "2000-01-01", vote_count: 900, vote_average: 6.1, character: "Bo" },
+    { id: 1, title: "A", release_date: "2020-05-01", vote_count: 100, vote_average: 7.2, character: "Al" },
+    { id: 1, title: "A", release_date: "2020-05-01", vote_count: 100, vote_average: 7.2, character: "Al's twin" },
     { id: 51, title: "Awards night", release_date: "2001-01-01", vote_count: 900, character: "Self - Host" },
+    { id: 55, title: "Fluke", release_date: "2002-01-01", vote_count: 25, vote_average: 9.9, character: "Di" },
     { id: 52, title: "Obscure", release_date: "2002-01-01", vote_count: 2, character: "Cy" },
   ], crew: [
-    { id: 53, title: "Directed", release_date: "2003-01-01", vote_count: 90, job: "Director" },
+    { id: 53, title: "Directed", release_date: "2003-01-01", vote_count: 300, vote_average: 8, job: "Director" },
     { id: 54, title: "Only produced", release_date: "2004-01-01", vote_count: 90, job: "Producer" },
-  ] } });
+  ] }, tv_credits: { cast: [
+    { id: 5, name: "Show", first_air_date: "2019-01-01", vote_count: 400, vote_average: 8.1, episode_count: 30, character: "Lead" },
+    { id: 60, name: "Guest", first_air_date: "2010-01-01", vote_count: 4000, vote_average: 9, episode_count: 1, character: "Waiter" },
+    { id: 62, name: "Late", first_air_date: "2010-01-01", vote_count: 400, vote_average: 9, episode_count: 9, genre_ids: [10767], character: "" },
+  ], crew: [{ id: 61, name: "Made it", first_air_date: "2012-01-01", vote_count: 80, vote_average: 8.4, job: "Creator", episode_count: 1 }] } });
+  if (/\/(movie\/1|tv\/5)\/watch\/providers$/.test(u.pathname)) return json({ results: { US: { flatrate: [{ provider_name: "Netflix" }] } } });
+  if (u.pathname.endsWith("/person/popular")) return json({ results: [
+    { id: 31, name: "Tom", known_for_department: "Acting", profile_path: "/t.jpg" },
+    { id: 33, name: "Tom Sound", known_for_department: "Sound", profile_path: "/s.jpg" },
+    { id: 34, name: "Tom Director", known_for_department: "Directing", profile_path: "/d.jpg" },
+  ] });
   if (u.pathname.endsWith("/search/tv")) return json({ results: [{ id: 5, name: "Show", first_air_date: "2019-01-01" }] });
   if (u.pathname.endsWith("/search/movie")) return json({ results: [{ id: 1, title: "A" }, { id: 2, title: "B" }] });
   return json({}, 404);
 };
-const { discoverParams, discover, details, serviceFor, likeThis, search, searchPeople, person } = await import("../lib/tmdb.js");
-const { rank, describe, describeMoods, wantFor, neededBy, fromOld, runtimeLabel } = await import("../engine.js");
-
-test("picks read as plain words", () => {
-  assert.equal(describe({ want: ["comedy", "action"], match: "all" }), "Comedy and Action");
-  assert.equal(describe({ want: ["thriller"], no: ["romance"] }), "Thriller, not Romance");
-  assert.equal(describe({ want: ["comedy", "action", "t:heist"], match: "any", no: ["horror", "war"] }), "Comedy, Action or Heist, not Horror or War");
-  assert.equal(describe({}), "");
-});
-
-test("moods only add, and can be mixed with any or all", () => {
-  assert.deepEqual(wantFor({ moods: ["action", "scary"] }), ["action", "horror"]);
-  assert.deepEqual(wantFor({ moods: ["action", "scary"], match: "all" }), ["action", "horror"], "action horror");
-  assert.deepEqual(wantFor({ moods: ["epic", "laugh"], match: "all" }), ["comedy", "adventure"], "each mood by its main genre");
-  assert.deepEqual(wantFor({ moods: ["epic"], themes: ["t:heist"] }), ["adventure", "fantasy", "t:heist"]);
-  assert.ok(neededBy(["action", "scary"]).has("horror"));
-  assert.equal(describeMoods({ moods: ["action", "scary"], match: "all", skip: ["animation"] }), "Big action and Scare me, not Animation");
-});
-
-test("old saved answers become moods", () => {
-  assert.deepEqual(fromOld({ mood: "laugh" }), { moods: ["laugh"], themes: [] });
-  assert.deepEqual(fromOld({ mood: "feels" }), { moods: ["cry"], themes: [] });
-  assert.deepEqual(fromOld({ want: ["action", "t:heist"] }), { moods: ["action"], themes: ["t:heist"] });
-  assert.deepEqual(fromOld({ mood: "any" }), { moods: [], themes: [] });
-});
-
-test("runtime range in words", () => {
-  assert.equal(runtimeLabel(60, 240), "Any length");
-  assert.equal(runtimeLabel(60, 135), "Up to 2h 15");
-  assert.equal(runtimeLabel(90, 240), "At least 1h 30");
-  assert.equal(runtimeLabel(90, 120), "Between 1h 30 and 2h 00");
-});
+const { discoverParams, discover, details, serviceFor, likeThis, search, searchPeople, person, names, shelve } = await import("../lib/tmdb.js");
+const { rank, MOODS, PICKS, suits } = await import("../engine.js");
 
 beforeEach(() => { calls.length = 0; });
+
+test("a mood has to be the main thing about a pick", () => {
+  const G = { action: 28, adventure: 12, animation: 16, comedy: 35, crime: 80, drama: 18, family: 10751, fantasy: 14, horror: 27, musical: 10402, mystery: 9648, romance: 10749, scifi: 878, thriller: 53, war: 10752 };
+  const is = (mood, tags) => suits(mood, tags.split(" ").map((t) => G[t]));
+  for (const [mood, tags, yes, title] of [
+    ["scary", "thriller animation action comedy horror mystery", false, "Naruto: Blood Prison"],
+    ["scary", "horror mystery thriller", true, "Hereditary"],
+    ["scary", "animation horror", true, "animated horror"],
+    ["scary", "comedy horror", false, "Zombieland"],
+    ["laugh", "thriller crime comedy", false, "Pulp Fiction"],
+    ["laugh", "animation family comedy", true, "Toy Story 3"],
+    ["feelgood", "crime drama comedy", false, "The Wolf of Wall Street"],
+    ["feelgood", "comedy family", true, "Home Alone"],
+    ["action", "history drama war action", false, "Braveheart"],
+    ["thrill", "action comedy thriller", false, "Bullet Train"],
+    ["cry", "drama crime action", false, "Batman Begins"],
+    ["cry", "drama romance", true, "Titanic"],
+    ["romance", "action drama romance", false, "Top Gun"],
+    ["romance", "comedy drama romance", true, "Crazy, Stupid, Love."],
+  ]) assert.equal(is(mood, tags), yes, `${mood}: ${title}`);
+  assert.ok(suits("any", [53]) && suits("scary", []), "nothing to go by: let it through");
+});
+
+test("every mood asks for something TMDB knows", () => {
+  for (const m of MOODS) for (const id of m.want) assert.ok(PICKS.some((p) => p.id === id), `${m.name}: ${id}`);
+});
 
 test("matches TMDB provider names to our services", () => {
   assert.equal(serviceFor("Netflix basic with Ads"), "netflix");
@@ -133,7 +140,7 @@ test("matches TMDB provider names to our services", () => {
   assert.equal(serviceFor("Tubi"), null);
 });
 
-test("turns quiz answers into discover filters", async () => {
+test("turns choices into discover filters", async () => {
   const p = await discoverParams({ services: "hbo,apple,bogus", want: "comedy", skip: "superhero,war", rmax: "105", kids: "1", page: "3" });
   const providers = p.with_watch_providers.split("|").map(Number);
   assert.ok(providers.includes(1899) && providers.includes(350));
@@ -430,12 +437,39 @@ test("people search keeps actors and directors with a photo", async () => {
   assert.deepEqual((await searchPeople(" ")).people, []);
 });
 
-test("an actor's movies put the ones on your services first", async () => {
+test("a person's movies and shows are apart, highest rated first", async () => {
   const p = await person({ id: "31", services: "netflix" });
-  assert.deepEqual(p.movies.map((m) => [m.id, m.mine]), [[1, true], [50, false]], "no repeats, awards shows or obscure titles");
-  assert.deepEqual(p.directed.map((m) => m.id), [53], "directed, not produced");
-  const cast = calls.findLast((u) => u.searchParams.get("with_people"));
-  assert.equal(cast.searchParams.get("with_people"), "31");
-  assert.ok(cast.searchParams.get("with_watch_providers").split("|").includes("8"));
+  assert.deepEqual(p.movies.map((m) => [m.id, m.on]), [[53, []], [1, ["netflix"]], [50, []], [55, []]],
+    "directed ones count too, few-votes flukes wait at the end, no repeats, awards shows or obscure titles");
+  assert.deepEqual(p.shows.map((m) => [m.id, m.kind, m.on]), [[-61, "tv", []], [-5, "tv", ["netflix"]]], "no guest spots or talk shows");
   await assert.rejects(person({ id: "x" }), RangeError);
+});
+
+test("new releases stand on one shelf each", () => {
+  const m = (id, ...genreIds) => ({ id, genreIds });
+  const shelves = shelve([m(1, 18, 27), m(2, 16, 10751, 35), m(3, 18), m(4, 18, 10749), m(5, 16, 28), m(6, 99)]);
+  assert.deepEqual(shelves.map((s) => [s.name, s.movies.map((x) => x.id)]),
+    [["Action", [5]], ["Horror", [1]], ["Family", [2]], ["Romance", [4]], ["Drama", [3]]]);
+  assert.equal(shelve(Array.from({ length: 20 }, (_, i) => m(i + 1, 27)))[0].movies.length, 12);
+});
+
+test("lengths can be mixed, and ones that don't touch are separate searches", async () => {
+  const spans = async (lengths) => {
+    calls.length = 0;
+    await discover({ services: "netflix", lengths, decades: "2010" + lengths.length }, { full: false });
+    return calls.filter((u) => u.pathname.endsWith("/discover/movie")).map((u) => [u.searchParams.get("with_runtime.gte"), u.searchParams.get("with_runtime.lte")]);
+  };
+  assert.deepEqual(await spans("short,mid"), [["60", "120"]]);
+  assert.deepEqual(await spans("short,long"), [["60", "90"], ["121", null]]);
+});
+
+test("shows can be picked by number of seasons", async () => {
+  const ids = async (seasons) => (await discover({ services: "netflix", kind: "tv", seasons })).movies.map((m) => m.id);
+  assert.deepEqual([await ids("2-4"), await ids("1"), await ids("5+"), await ids(""), await ids("1,2-4"), await ids("1,5+")], [[-5], [], [], [-5], [-5], []]);
+});
+
+test("the typo list has well-known titles and people", async () => {
+  assert.deepEqual((await names({ kind: "people" })).names, [[31, "Tom", "actor", "/t.jpg"], [34, "Tom Director", "director", "/d.jpg"]]);
+  assert.deepEqual((await names({ kind: "movie", part: "2" })).names, [[1, "A", 2020, "/a.jpg"]]);
+  assert.equal(calls.filter((u) => u.pathname.endsWith("/discover/movie")).at(-1).searchParams.get("sort_by"), "vote_count.desc");
 });
