@@ -202,3 +202,5 @@ a.btn{color:inherit;text-align:center;text-decoration:none}a.go{color:var(--sink
 .file{position:relative;overflow:hidden}.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .grid [data-mark][aria-pressed=true] .poster{opacity:.45}
 .grid [data-mark][aria-pressed=true]{color:var(--sign)}
+.options [aria-pressed=true]{background:var(--sign);border-color:var(--sign);color:var(--sink)}
+.sheet .two:has(> :only-child){grid-template-columns:1fr}

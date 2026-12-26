@@ -1,7 +1,7 @@
 // Web UI. Picking logic lives in engine.js; movie data comes from our own /api functions,
 // which talk to TMDB with the secret key so the browser never sees it.
-import { SERVICES, MOODS, LANGUAGES, DECADES, runtime, rank } from "./engine.js";
-import { closest, distance, plain } from "./spelling.js";
+import { SERVICES, MOODS, LANGUAGES, DECADES, LENGTHS, runtime, rank } from "./engine.js";
+import { closest, DIRECTORS, distance, plain } from "./spelling.js";
 import { trackBack } from "./back.js";
 
 {
@@ -11,7 +11,7 @@ import { trackBack } from "./back.js";
 
   // Kept on this device. saved: a small card (title, year, poster) for every title on your lists.
   const DEFAULT_PREFS = { services: [], anywhere: false, seen: [], watch: [], passed: [], saved: {}, letterboxd: null, ratings: {}, swiped: false };
-  const NO_ADJUST = { len: "", era: "", kids: "", lang: "" };
+  const NO_ADJUST = { len: [], era: [], kids: [], lang: [] };
   let prefs = { ...DEFAULT_PREFS };
   // source: where the picks come from. "mood", "like" (similar titles), "wall" (one New releases
   // shelf) or "look" (one title you opened yourself).
@@ -65,23 +65,19 @@ import { trackBack } from "./back.js";
 
   // ---------- adjusting a pick ----------
   // Each is a short list of plain choices, always the same ones. `ask` goes to the server,
-  // `fits` checks a title we already have.
+  // `fits` checks a title we already have. `many`: more than one can be on.
   const between = (from, to) => (m) => m.year >= from && m.year <= to;
   const ADJUST = {
     len: {
-      name: "Length", title: (k) => (k === "tv" ? "How many seasons?" : "How long?"), any: "Any length",
+      name: "Length", title: (k) => (k === "tv" ? "How many seasons?" : "How long?"), any: "Any length", many: "lengths",
       of: (k) => (k === "tv" ? [
         { id: "1", name: "1 season", ask: { seasons: "1" }, fits: (m) => m.seasons === 1 },
         { id: "2", name: "2 to 4 seasons", ask: { seasons: "2-4" }, fits: (m) => m.seasons >= 2 && m.seasons <= 4 },
         { id: "5", name: "5 or more", ask: { seasons: "5+" }, fits: (m) => m.seasons >= 5 },
-      ] : [
-        { id: "short", name: "Up to 90 min", ask: { rmax: 90 }, fits: (m) => m.minutes <= 90 },
-        { id: "mid", name: "Up to 2 hours", ask: { rmax: 120 }, fits: (m) => m.minutes <= 120 },
-        { id: "long", name: "Over 2 hours", ask: { rmin: 121 }, fits: (m) => m.minutes > 120 },
-      ]),
+      ] : LENGTHS.map((l) => ({ id: l.id, name: l.name, ask: { lengths: l.id }, fits: (m) => m.minutes >= l.from && m.minutes <= l.to }))),
     },
     era: {
-      name: "Decade", title: () => "Which decade?", any: "Any decade",
+      name: "Decade", title: () => "Which decades?", any: "Any decade", many: "decades",
       of: () => [
         ...DECADES.filter((d) => d.from >= 1980).reverse().map((d) => ({ id: d.id, name: d.name, ask: { decades: d.id }, fits: between(d.from, d.to) })),
         { id: "old", name: "70s and older", ask: { decades: DECADES.filter((d) => d.from < 1980).map((d) => d.id).join(",") }, fits: between(0, 1979) },
@@ -89,13 +85,25 @@ import { trackBack } from "./back.js";
     },
     kids: { name: "For kids", of: () => [{ id: "yes", name: "For kids", ask: { kids: "1" }, fits: (m) => m.kidSafe }] },
     lang: {
-      name: "Language", title: () => "Which language?", any: "Any language",
+      name: "Language", title: () => "Which languages?", any: "Any language", many: "languages",
       of: () => LANGUAGES.map((l) => ({ id: l.id, name: l.name, ask: { langs: l.id }, fits: (m) => m.lang === l.id })),
     },
   };
-  const chosenAdjust = (adj = view.adj) => Object.keys(ADJUST).filter((k) => adj[k]).map((k) => ADJUST[k].of(view.kind).find((o) => o.id === adj[k]));
-  const fits = (m) => chosenAdjust().every((o) => o.fits(m));
-  const asked = () => Object.assign({}, ...chosenAdjust().map((o) => o.ask));
+  const chosen = (key) => ADJUST[key].of(view.kind).filter((o) => view.adj[key].includes(o.id));
+  const inUse = () => Object.keys(ADJUST).filter((key) => view.adj[key].length);
+  const fits = (m) => inUse().every((key) => chosen(key).some((o) => o.fits(m)));
+  function asked() {
+    const out = {};
+    for (const key of inUse()) for (const o of chosen(key)) for (const [k, v] of Object.entries(o.ask)) out[k] = out[k] ? `${out[k]},${v}` : v;
+    return out;
+  }
+  // The button's label: the choice itself while that is short, else how many.
+  function chipLabel(key) {
+    const on = chosen(key).map((o) => o.name), a = ADJUST[key];
+    if (!on.length) return a.name;
+    if (!a.many) return `${on[0]} ✕`;
+    return on.length === 1 || on.join(", ").length < 13 ? on.join(", ") : `${on.length} ${a.many}`;
+  }
 
   // ---------- the queue of picks ----------
   function startQueue(query, ids = []) {
@@ -104,22 +112,24 @@ import { trackBack } from "./back.js";
   const hasMore = () => view.source === "mood" && view.pages.length < view.totalPages;
   // Loads the next page of matches and adds them to the queue. The first page is picked at random
   // so a mood doesn't open on the same titles every time; after that it carries on from there
-  // (wrapping round to page 1).
+  // (wrapping round to page 1). The server takes several decades or languages in turns, page by
+  // page, so a page of each is loaded together and mixed.
   async function loadMore() {
     if (view.more) return;
     const { query } = view, total = view.totalPages || 1;
-    let page = view.pages.at(-1) ?? Math.floor(Math.random() * Math.min(total, 15));
-    page = (page % total) + 1;
+    const last = view.pages.at(-1) ?? Math.floor(Math.random() * Math.min(total, 15));
+    const turns = Math.min(4, ["era", "lang", "len"].reduce((n, key) => n * Math.max(1, view.adj[key].length), 1), total - view.pages.length || 1);
+    const next = Array.from({ length: turns }, (_, i) => ((last + i) % total) + 1);
     view.more = true;
     try {
-      const data = await api("movies", { ...query, page });
+      const loaded = await Promise.all(next.map((page) => api("movies", { ...query, page })));
       if (view.query !== query) return;
-      view.totalPages = data.totalPages;
-      view.pages = [...view.pages, page];
-      note(data.movies);
+      view.totalPages = loaded[0].totalPages;
+      view.pages = [...view.pages, ...next];
       // TMDB's search is sometimes a few minutes off a movie's real length.
-      const fresh = data.movies.filter((m) => !view.ranked.includes(m.id) && fits(m));
-      view.ranked = [...view.ranked, ...rank(fresh, prefs).map((m) => m.id)];
+      const lists = loaded.map((data) => { note(data.movies); return rank(data.movies.filter(fits), prefs).map((m) => m.id); });
+      const mixed = lists.flatMap((l, i) => l.map((id, n) => ({ id, at: n * lists.length + i }))).sort((a, b) => a.at - b.at).map((x) => x.id);
+      view.ranked = [...new Set([...view.ranked, ...mixed])];
     } finally {
       if (view.query === query) view.more = false;
     }
@@ -129,13 +139,13 @@ import { trackBack } from "./back.js";
     const { query } = view;
     const waiting = () => view.screen === "pick" && view.query === query;
     let tries = 0;
-    while (waiting() && view.ranked.length - view.idx < 4 && hasMore() && !view.more && tries++ < 6) {
+    while (waiting() && view.ranked.length - view.idx < 4 && hasMore() && !view.more && tries++ < 10) {
       const empty = view.idx >= view.ranked.length;
       try { await loadMore(); } catch { break; }
       if (empty && waiting()) render();
     }
     // Asked for something rare: stop looking rather than spin for ever.
-    if (tries >= 6 && view.query === query && view.idx >= view.ranked.length) view.totalPages = view.pages.length;
+    if (tries >= 10 && view.query === query && view.idx >= view.ranked.length) view.totalPages = view.pages.length;
     if (waiting() && view.idx >= view.ranked.length && !hasMore()) render();
     for (const id of view.ranked.slice(view.idx + 1, view.idx + 3)) {
       getMovie(id).then((m) => { if (m.poster) new Image().src = m.poster; }).catch(() => {});
@@ -143,13 +153,12 @@ import { trackBack } from "./back.js";
   }
   // Fills the queue for a mood and the adjustments. False when nothing matches.
   async function fromMood() {
-    const mood = MOODS.find((m) => m.id === view.mood);
-    const query = { services: prefs.services.join(","), kind: view.kind, want: mood ? mood.want.join(",") : "", anywhere: prefs.anywhere ? "1" : "0", ...asked() };
+    const query = { services: prefs.services.join(","), kind: view.kind, mood: view.mood, anywhere: prefs.anywhere ? "1" : "0", ...asked() };
     startQueue(query);
     const first = await api("movies", { ...query, lite: "1" });
     if (view.query !== query) return true;
     view.totalPages = first.totalPages;
-    for (let i = 0; i < 6 && !view.ranked.length && hasMore(); i++) await loadMore();
+    for (let i = 0; i < 10 && !view.ranked.length && hasMore(); i++) await loadMore();
     return view.ranked.length > 0;
   }
   // Titles like one you opened: on your services first, else anywhere you can watch them.
@@ -183,10 +192,10 @@ import { trackBack } from "./back.js";
       toast("Nothing left for that mood on your services.");
     });
   }
-  function adjust(key, value) {
+  function adjust(key, ids) {
     const before = snapshot(QUEUE), now = lookup(view.ranked[view.idx]);
-    view.adj = { ...view.adj, [key]: value };
-    busy(value ? "Checking the shelves…" : `Finding your ${noun()}…`, async () => {
+    view.adj = { ...view.adj, [key]: ids };
+    busy(ids.length ? "Checking the shelves…" : `Finding your ${noun()}…`, async () => {
       if (!await refill()) {
         Object.assign(view, before);
         return toast(`No ${noun()}s like that on your services.`);
@@ -336,11 +345,10 @@ import { trackBack } from "./back.js";
         return loadingScreen("Pulling it off the shelf…");
       }
       const look = view.source === "look", tv = m.kind === "tv", saved = prefs.watch.includes(id);
-      const lang = view.adj.lang && LANGUAGES.find((l) => l.id === view.adj.lang).name;
+      const lang = view.adj.lang.length && LANGUAGES.find((l) => l.id === m.lang)?.name;
       const why = `${view.why}${lang ? `, in ${lang}` : ""}${view.liked?.elsewhere ? ", but not on your services" : ""}`;
       const chip = (key) => {
-        const on = view.adj[key] && ADJUST[key].of(view.kind).find((o) => o.id === view.adj[key]);
-        return `<button class="chip" data-chip="${key}" type="button" aria-pressed="${!!on}">${on ? `${esc(on.name)} ✕` : ADJUST[key].name}</button>`;
+        return `<button class="chip" data-chip="${key}" type="button" aria-pressed="${view.adj[key].length > 0}">${esc(chipLabel(key))}</button>`;
       };
       const critics = [["Rotten Tomatoes", m.critics?.rt, "%"], ["Metacritic", m.critics?.mc, "/100"]].filter(([, n]) => n != null).map(([name, n, unit]) => `<b>${name}</b> ${n}${unit}`).join(" · ");
       return `<div class="pick">
@@ -420,6 +428,10 @@ import { trackBack } from "./back.js";
       const seen = new Set();
       known[kind] = parts.filter(Boolean).flatMap((p) => p.names.map(([id, name, what, pic]) => (kind === "people" ? { id, name, role: what, photo: p.pictures + pic } : { id, name, title: name, year: what, poster: p.pictures + pic, kind })))
         .filter((x) => !seen.has(x.id) && seen.add(x.id));
+      if (kind !== "people") return;
+      // These have no id: it is looked up when one of them is our guess.
+      const have = new Set(known.people.map((p) => plain(p.name)));
+      known.people.push(...DIRECTORS.filter((name) => !have.has(plain(name))).map((name) => ({ name })));
     });
   }
   let searchTimer = null;
@@ -432,7 +444,13 @@ import { trackBack } from "./back.js";
       try {
         // The typo lists only help; the search works without them.
         const [data, who] = await Promise.all([api("search", { q, kind }), api("people", { q }).catch(() => ({ people: [] })), Promise.race([Promise.all([getKnown(kind), getKnown("people")]), new Promise((r) => setTimeout(r, 6000))])]);
-        if (mine()) view.found = { q, kind, ...sortOut(q, kind, data.movies, who.people) };
+        const found = sortOut(q, kind, data.movies, who.people);
+        if (found.guess) {
+          const folk = await Promise.all(found.guess.people.map((p) => (p.id ? p : api("people", { q: p.name }).then((r) => r.people[0], () => null))));
+          found.guess.people = folk.filter(Boolean);
+          found.people = found.people.filter((p) => !folk.some((x) => x?.id === p.id));
+        }
+        if (mine()) view.found = { q, kind, ...found };
       } catch {
         if (mine()) view.found = { q, kind, failed: true };
       }
@@ -443,7 +461,8 @@ import { trackBack } from "./back.js";
   // What to show for a search: what TMDB found, or our best guess first when it looks like a typo.
   function sortOut(q, kind, titles, folk) {
     const typed = plain(q);
-    const real = (list, all, name) => list.some((x) => distance(typed, plain(x[name])) === 0 && (!all.length || all.some((k) => k.id === x.id)));
+    const listed = (all, x) => all.some((k) => (k.id ? k.id === x.id : plain(k.name) === plain(x.name)));
+    const real = (list, all, name) => list.some((x) => distance(typed, plain(x[name])) === 0 && (!all.length || listed(all, x)));
     const sure = real(titles, known[kind], "title") || real(folk, known.people, "name");
     let guess = null;
     if (!sure) {
@@ -461,7 +480,7 @@ import { trackBack } from "./back.js";
     // Someone's full name goes above titles, and so does a well-known last name ("nolan") unless a
     // title is called exactly that.
     const words = typed.split(" ");
-    const famous = (p) => known.people.some((k) => k.id === p.id) && plain(p.name).endsWith(` ${typed}`) && !titles.some((m) => plain(m.title) === typed);
+    const famous = (p) => listed(known.people, p) && plain(p.name).endsWith(` ${typed}`) && !titles.some((m) => plain(m.title) === typed);
     const named = folk.some((p) => words.every((w) => plain(p.name).split(" ").includes(w)) && (words.length > 1 || !titles.length || famous(p)));
     const not = (list, gone) => list.filter((x) => !gone.some((g) => g.id === x.id));
     return { guess, titles: not(titles, guess?.titles || []), people: not(folk, guess?.people || []), named };
@@ -775,7 +794,6 @@ import { trackBack } from "./back.js";
     retry: () => { view.wall = null; go(view.screen); if (view.screen === "pick") topUp(); },
     next, save: saveIt,
     trailer: () => playTrailer(movies.get(view.ranked[view.idx])),
-    close: () => app.querySelector("dialog.sheet").close(),
     unseen: () => { prefs.seen = prefs.seen.filter((x) => x !== view.chosen); forget(view.chosen); save(); go("home"); },
     "lb-sync": () => syncLetterboxd(prefs.letterboxd.user),
     "lb-off": () => { prefs.letterboxd = null; save(); render(); toast("Disconnected. What you've seen stays as it is."); },
@@ -798,13 +816,20 @@ import { trackBack } from "./back.js";
     if (d.mood) return startMood(d.mood);
     if (d.chip) {
       const a = ADJUST[d.chip];
-      if (view.adj[d.chip]) return adjust(d.chip, "");
-      if (!a.title) return adjust(d.chip, a.of()[0].id);
+      if (view.adj[d.chip].length && !a.many) return adjust(d.chip, []);
+      if (!a.title) return adjust(d.chip, [a.of()[0].id]);
       const box = app.querySelector("dialog.sheet");
-      box.innerHTML = `<h2 id="ask">${a.title(view.kind)}</h2><div class="options">${a.of(view.kind).map((o) => `<button class="mood" data-adjust="${d.chip}" data-value="${o.id}" type="button">${esc(o.name)}</button>`).join("")}</div><button class="btn" data-do="close" type="button">${a.any}</button>`;
+      box.innerHTML = `<h2 id="ask">${a.title(view.kind)}</h2><div class="options">${a.of(view.kind).map((o) => `<button class="mood" data-adjust="${d.chip}" data-value="${o.id}" type="button"${a.many ? ` aria-pressed="${view.adj[d.chip].includes(o.id)}"` : ""}>${esc(o.name)}</button>`).join("")}</div>
+        <div class="two"><button class="btn" data-adjust="${d.chip}" data-value="" type="button">${a.any}</button>${a.many ? `<button class="btn go" data-adjust="${d.chip}" data-value="done" type="button">Show me</button>` : ""}</div>`;
       return box.showModal();
     }
-    if (d.adjust) return adjust(d.adjust, d.value);
+    if (d.adjust) {
+      const box = b.closest("dialog"), was = view.adj[d.adjust];
+      if (ADJUST[d.adjust].many && d.value && d.value !== "done") return b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true");
+      const ids = d.value === "done" ? [...box.querySelectorAll(".options [aria-pressed=true]")].map((x) => x.dataset.value) : d.value ? [d.value] : [];
+      if (ids.join() === was.join()) return box.close(); // nothing changed
+      return adjust(d.adjust, ids);
+    }
     if (d.tape) return openTape(+d.tape);
     if (d.open) return openTitle(+d.open);
     if (d.person) return openPerson(+d.person);

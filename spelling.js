@@ -19,9 +19,11 @@ export function distance(typed, name) {
   const joined = typed.replaceAll(" ", "");
   if (joined.length > 3 && name.replaceAll(" ", "").startsWith(joined)) return 0; // "spiderman", "wall e"
   const words = name.split(" ");
+  const parts = typed.split(" ");
   let total = 0;
-  for (const w of typed.split(" ")) {
-    const slack = w.length < 4 ? 0 : w.length < 6 ? 1 : w.length < 9 ? 2 : 3;
+  for (const w of parts) {
+    // A three-letter word may be off when there are others to go by ("bong joon hoo").
+    const slack = w.length < 4 ? (w.length === 3 && parts.length > 2 ? 1 : 0) : w.length < 6 ? 1 : w.length < 9 ? 2 : 3;
     let near = Infinity;
     for (const x of words) {
       if (x.startsWith(w)) { near = 0; break; }
@@ -50,3 +52,18 @@ export function closest(typed, list, max = 6) {
     .slice(0, max)
     .map(({ x, off }) => ({ ...x, off }));
 }
+
+// TMDB's list of well-known people is mostly actors, so these directors are added to it.
+export const DIRECTORS = `Alejandro González Iñárritu, Alex Garland, Alexander Payne, Alfonso Cuarón, Alfred Hitchcock, Andrei Tarkovsky,
+Ang Lee, Ari Aster, Baz Luhrmann, Billy Wilder, Bong Joon Ho, Brian De Palma, Catherine Hardwicke, Celine Song, Céline Sciamma, Chloé Zhao,
+Christopher Nolan, Coralie Fargeat, Damien Chazelle, Danny Boyle, Darren Aronofsky, David Cronenberg, David Fincher, David Lean, David Lynch,
+Denis Villeneuve, Edgar Wright, Emerald Fennell, Ethan Coen, Federico Fellini, Francis Ford Coppola, François Truffaut, George Lucas,
+George Miller, George Romero, Greta Gerwig, Guillermo del Toro, Guy Ritchie, Harmony Korine, Hayao Miyazaki, Hirokazu Kore-eda, Ingmar Bergman,
+James Cameron, James Gunn, James Wan, Jane Campion, Jean-Luc Godard, Jean-Pierre Jeunet, Jim Jarmusch, Joel Coen, John Carpenter, John Ford,
+John Hughes, John Woo, Jonathan Demme, Jordan Peele, Judd Apatow, Kathryn Bigelow, Luca Guadagnino, Luc Besson, M. Night Shyamalan,
+Martin McDonagh, Martin Scorsese, Michael Bay, Michael Haneke, Michael Mann, Mike Flanagan, Mike Leigh, Milos Forman, Nancy Meyers, Noah Baumbach,
+Nora Ephron, Oliver Stone, Park Chan-wook, Paul Thomas Anderson, Paul Verhoeven, Pedro Almodóvar, Peter Jackson, Quentin Tarantino, Rian Johnson,
+Richard Linklater, Ridley Scott, Rob Reiner, Robert Altman, Robert Eggers, Robert Rodriguez, Robert Zemeckis, Roman Polanski, Ron Howard,
+Ryan Coogler, Sam Mendes, Sam Raimi, Satoshi Kon, Sean Baker, Sergio Leone, Sidney Lumet, Sofia Coppola, Spike Jonze, Spike Lee, Stanley Kubrick,
+Steven Soderbergh, Steven Spielberg, Taika Waititi, Terrence Malick, Terry Gilliam, Tim Burton, Todd Haynes, Todd Phillips, Tony Scott,
+Werner Herzog, Wes Anderson, Wes Craven, Wong Kar-wai, Yorgos Lanthimos, Zack Snyder`.split(/,\s+/);

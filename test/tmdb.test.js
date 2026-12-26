@@ -98,9 +98,31 @@ globalThis.fetch = async (url) => {
   return json({}, 404);
 };
 const { discoverParams, discover, details, serviceFor, likeThis, search, searchPeople, person, names, shelve } = await import("../lib/tmdb.js");
-const { rank, MOODS, PICKS } = await import("../engine.js");
+const { rank, MOODS, PICKS, suits } = await import("../engine.js");
 
 beforeEach(() => { calls.length = 0; });
+
+test("a mood has to be the main thing about a pick", () => {
+  const G = { action: 28, adventure: 12, animation: 16, comedy: 35, crime: 80, drama: 18, family: 10751, fantasy: 14, horror: 27, musical: 10402, mystery: 9648, romance: 10749, scifi: 878, thriller: 53, war: 10752 };
+  const is = (mood, tags) => suits(mood, tags.split(" ").map((t) => G[t]));
+  for (const [mood, tags, yes, title] of [
+    ["scary", "thriller animation action comedy horror mystery", false, "Naruto: Blood Prison"],
+    ["scary", "horror mystery thriller", true, "Hereditary"],
+    ["scary", "animation horror", true, "animated horror"],
+    ["scary", "comedy horror", false, "Zombieland"],
+    ["laugh", "thriller crime comedy", false, "Pulp Fiction"],
+    ["laugh", "animation family comedy", true, "Toy Story 3"],
+    ["feelgood", "crime drama comedy", false, "The Wolf of Wall Street"],
+    ["feelgood", "comedy family", true, "Home Alone"],
+    ["action", "history drama war action", false, "Braveheart"],
+    ["thrill", "action comedy thriller", false, "Bullet Train"],
+    ["cry", "drama crime action", false, "Batman Begins"],
+    ["cry", "drama romance", true, "Titanic"],
+    ["romance", "action drama romance", false, "Top Gun"],
+    ["romance", "comedy drama romance", true, "Crazy, Stupid, Love."],
+  ]) assert.equal(is(mood, tags), yes, `${mood}: ${title}`);
+  assert.ok(suits("any", [53]) && suits("scary", []), "nothing to go by: let it through");
+});
 
 test("every mood asks for something TMDB knows", () => {
   for (const m of MOODS) for (const id of m.want) assert.ok(PICKS.some((p) => p.id === id), `${m.name}: ${id}`);
@@ -431,9 +453,19 @@ test("new releases stand on one shelf each", () => {
   assert.equal(shelve(Array.from({ length: 20 }, (_, i) => m(i + 1, 27)))[0].movies.length, 12);
 });
 
+test("lengths can be mixed, and ones that don't touch are separate searches", async () => {
+  const spans = async (lengths) => {
+    calls.length = 0;
+    await discover({ services: "netflix", lengths, decades: "2010" + lengths.length }, { full: false });
+    return calls.filter((u) => u.pathname.endsWith("/discover/movie")).map((u) => [u.searchParams.get("with_runtime.gte"), u.searchParams.get("with_runtime.lte")]);
+  };
+  assert.deepEqual(await spans("short,mid"), [["60", "120"]]);
+  assert.deepEqual(await spans("short,long"), [["60", "90"], ["121", null]]);
+});
+
 test("shows can be picked by number of seasons", async () => {
   const ids = async (seasons) => (await discover({ services: "netflix", kind: "tv", seasons })).movies.map((m) => m.id);
-  assert.deepEqual([await ids("2-4"), await ids("1"), await ids("5+"), await ids("")], [[-5], [], [], [-5]]);
+  assert.deepEqual([await ids("2-4"), await ids("1"), await ids("5+"), await ids(""), await ids("1,2-4"), await ids("1,5+")], [[-5], [], [], [-5], [-5], []]);
 });
 
 test("the typo list has well-known titles and people", async () => {
