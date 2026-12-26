@@ -110,8 +110,10 @@ import { SERVICES, GENRES, THEMES, DECADES, LANGUAGES, FOREIGN, RUNTIME, presets
   // Keeps a few picks queued ahead so Next is instant.
   async function topUp() {
     const ahead = prefs.mode === "group" ? 6 : 3;
+    const { query } = view;
     let tries = 0;
-    while (view.ranked.length - view.idx < ahead && hasMore() && tries++ < 3) {
+    // Three pages at most, unless there's still nothing to show: with kids watching, whole pages can be left out.
+    while (view.query === query && !view.more && view.ranked.length - view.idx < ahead && hasMore() && (tries++ < 3 || view.idx >= view.ranked.length)) {
       const wasEmpty = view.idx >= view.ranked.length;
       try { await loadMore(); } catch { break; }
       if (wasEmpty && view.screen === "results") render();
