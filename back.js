@@ -33,8 +33,27 @@ export function trackBack({ show, win = window }) {
     history.go(by);
   }
 
+  // Steps back out of the group of places you are in (a run of picks, say) to what came before it.
+  // False when there is nothing before it.
+  track.out = () => {
+    const group = (n) => places[n]?.place.group;
+    let to = at;
+    while (to >= 0 && (!places[to] || group(to) === group(at))) to--;
+    if (to < 0) return false;
+    history.go(to - at);
+    return true;
+  };
+  // For something shown on top of the page: Back only takes that away. It gets a history entry of
+  // its own, and `gone` runs when Back is pressed. Returns what to call when it is closed another way.
+  track.over = (gone) => {
+    history.pushState({ n: at }, "");
+    win.addEventListener("popstate", gone, { once: true });
+    return () => { win.removeEventListener("popstate", gone); history.back(); };
+  };
+  return track;
+
   // y: how far down the page was before this draw.
-  return function track(place, y = 0) {
+  function track(place, y = 0) {
     const now = places[at];
     if (!places.length) {
       const old = history.state?.n || 0;
@@ -48,5 +67,5 @@ export function trackBack({ show, win = window }) {
     if (at > 0 && place.key === places[0].place.key) return rewind(0, place);
     if (at > 0 && place.key === places[at - 1].place.key) return rewind(at - 1, place);
     put(place, !now || now.place.replace ? "replaceState" : "pushState");
-  };
+  }
 }

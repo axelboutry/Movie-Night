@@ -1,16 +1,13 @@
 # Movie night
 
-A phone-friendly movie picker. Choose your streaming services once, answer six quick questions (who's watching, movies or shows, what you want and don't, decades, language, runtime) and get a movie you can stream tonight, with its real poster, trailer and where it's streaming in the US.
+A phone-friendly movie picker. Choose your streaming services once, say what mood you're in and get one movie or TV show you can stream tonight, with its real poster, trailer and where it's streaming in the US. Movies and TV shows are kept apart everywhere.
 
-- **New Releases wall**: well-rated movies from the last nine months that are streaming on your services now.
-- **Aisles**: who's watching, mood (with optional sections like Ghosts, Slashers or Heist), decades, time and genres to skip.
-- **Swipe a pick**: left for the next one, right to save it to your watchlist.
-- **Look up a movie, actor or director**: a person shows their movies, the ones on your services first. A movie shows its story, cast, scores, reviews and where to watch it; tap **Show me movies like this**.
-- **Also show movies I'd have to rent or buy**: go beyond your services. Those picks are marked "Not on your services" and show where to rent or buy them.
-- **Look up a TV show**: its own search, with the same details and **Show me shows like this**. Movies and shows are never mixed.
-- **Just me / With others**: one pick at a time, or three tapes to vote on.
-- **Nah, next** and **Just pick for me**.
-- **Watchlist** and **Seen it** lists, kept on your phone. Seen movies never come up again.
+- **Moods**: one question, eight answers, or **Surprise me**.
+- **One pick at a time**: swipe left (or tap **Not this one**) for another, swipe right (or tap **Save for later**) to keep it. Narrow it down by length, decade, kids or language.
+- **Trailers** play on the page.
+- **New Releases wall**: well-rated movies from the last nine months that are streaming on your services now, one shelf per genre.
+- **Search**: movies or TV shows, actors and directors. It copes with typos. A person's page shows their movies and TV shows, highest rated first.
+- **My list**: what you saved, the services you have, what you've already seen (never picked again) and your Letterboxd account.
 - Live data from [TMDB](https://www.themoviedb.org/) with streaming info from JustWatch, styled like a 90s video rental store.
 
 ## Put it online (free, about 10 minutes)
@@ -41,13 +38,14 @@ If you add or change the key later: Vercel project → **Settings → Environmen
 
 ## How it works
 
-- `index.html`, `app.js`: the page and its screens.
+- `index.html`, `style.css`, `app.js`: the page and its screens.
 - `back.js`: makes the browser's Back button, and swiping back on a phone, go to the previous screen.
-- `engine.js`: quiz options and ranking, shared by the page and the server.
-- `api/movies.js`, `api/movie.js`, `api/search.js`, `api/people.js`, `api/person.js`, `api/like.js`: small Vercel functions that call TMDB. The key stays on the server, in the `TMDB_API_KEY` environment variable, and never reaches the browser.
-- `lib/tmdb.js`: turns quiz answers into TMDB searches and tidies up the results.
+- `spelling.js`: finds what someone meant when they mistype a title or a name.
+- `engine.js`: moods, choices and ranking, shared by the page and the server.
+- `api/`: small Vercel functions that call TMDB. The key stays on the server, in the `TMDB_API_KEY` environment variable, and never reaches the browser.
+- `lib/tmdb.js`: turns choices into TMDB searches and tidies up the results.
 
-Your services and lists are saved in your browser, so each phone keeps its own. Quiz answers aren't kept: every new search starts blank.
+Your services and lists are saved in your browser, so each phone keeps its own. Moods and choices aren't kept: every visit starts fresh.
 
 ## Run it on your computer (optional)
 
