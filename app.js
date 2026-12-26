@@ -446,7 +446,7 @@ import { trackBack } from "./back.js";
         const [data, who] = await Promise.all([api("search", { q, kind }), api("people", { q }).catch(() => ({ people: [] })), Promise.race([Promise.all([getKnown(kind), getKnown("people")]), new Promise((r) => setTimeout(r, 6000))])]);
         const found = sortOut(q, kind, data.movies, who.people);
         if (found.guess) {
-          const folk = await Promise.all(found.guess.people.map((p) => (p.id ? p : api("people", { q: p.name }).then((r) => r.people[0], () => null))));
+          const folk = await Promise.all(found.guess.people.map((p) => (p.id ? p : api("people", { q: p.name }).then((r) => r.people[0] && { ...r.people[0], role: "director" }, () => null))));
           found.guess.people = folk.filter(Boolean);
           found.people = found.people.filter((p) => !folk.some((x) => x?.id === p.id));
         }
