@@ -38,6 +38,8 @@ import { trackBack } from "./back.js";
     const out = Object.fromEntries(Object.entries(DEFAULT_PREFS).map(([k, v]) => [k, p[k] ?? v]));
     for (const k of ["services", "seen", "watch", "passed"]) if (!Array.isArray(out[k])) out[k] = [];
     for (const k of ["saved", "ratings"]) if (typeof out[k] !== "object") out[k] = {};
+    // The old site kept "rent or buy" from the last search; here it stays on, so it starts off.
+    if ("moods" in p) out.anywhere = false;
     out.swiped = Array.isArray(out.swiped) ? out.swiped.length > 0 : !!out.swiped;
     return out;
   }
@@ -671,7 +673,7 @@ import { trackBack } from "./back.js";
     eye?.disconnect();
     const stage = app.querySelector(".stage"), bar = app.querySelector(".bar");
     if (!stage) return;
-    eye = new IntersectionObserver(([e]) => bar.classList.toggle("full", !e.isIntersecting), { rootMargin: "-150px 0px 0px" });
+    eye = new IntersectionObserver(([e]) => bar.classList.toggle("full", !e.isIntersecting), { rootMargin: `-${Math.round(Math.min(150, innerHeight * 0.25))}px 0px 0px` });
     eye.observe(stage);
   }
   const top = () => window.scrollTo({ top: 0 });
